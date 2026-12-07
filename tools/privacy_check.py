@@ -131,12 +131,31 @@ def names_from_index(url: str | None = None) -> tuple[set[str], str]:
             return found, "Index"
     except Exception:
         pass
-    if os.path.exists(DENYLIST):
-        with open(DENYLIST, encoding="utf-8") as fh:
-            cached = {ln.strip() for ln in fh if ln.strip() and not ln.startswith("#")}
-        if cached:
-            return cached, f"{DENYLIST} (Index nicht erreichbar)"
+    for path in _denylist_paths():
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as fh:
+                cached = {ln.strip() for ln in fh if ln.strip() and not ln.startswith("#")}
+            if cached:
+                return cached, f"{path} (Index nicht erreichbar)"
     return set(), ""
+
+
+def _denylist_paths() -> list[str]:
+    """Die eigene Liste, sonst die des urspruenglichen Checkouts.
+
+    Ein Worktree (`git worktree add`) hat keine eigene `.privacy-denylist`,
+    sie ist nicht versioniert. Laeuft der Hook dort unter einem Python ohne
+    `qdrant_client` (Windows-Git mit Windows-Python), fiel die Namenspruefung
+    bis 07.12.2026 still auf "nur Muster" zurueck, obwohl der urspruengliche Checkout
+    die Liste hatte.
+    """
+    paths = [DENYLIST]
+    common = _git("rev-parse", "--path-format=absolute", "--git-common-dir")
+    if common:
+        main = os.path.join(os.path.dirname(common[0].rstrip("/\\")), DENYLIST)
+        if os.path.abspath(main) != os.path.abspath(DENYLIST):
+            paths.append(main)
+    return paths
 
 
 def extra_terms() -> set[str]:

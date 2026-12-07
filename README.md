@@ -1226,8 +1226,11 @@ python -m tools.privacy_check --install # als pre-commit-Hook einrichten
 ```
 
 Die Prüfung kennt die echten Namen, weil sie im laufenden Index stehen — eine
-handgepflegte Liste veraltet mit jedem neuen Label. Zusätzlich sucht sie nach
-Schlüsseln, privaten IP-Adressen und E-Mail-Adressen.
+handgepflegte Liste veraltet mit jedem neuen Label. Ist Qdrant nicht
+erreichbar (oder fehlt dem Python des Hooks `qdrant_client`), nimmt sie die
+lokale Kopie `.privacy-denylist`, in einem `git worktree` die des
+ursprünglichen Checkouts. Zusätzlich sucht sie nach Schlüsseln, privaten IP-Adressen
+und E-Mail-Adressen.
 
 ### Issues und Pull Requests zählen mit
 
