@@ -107,3 +107,39 @@ class TestTextPruefung:
         """Wortgrenzen: sonst meldet jeder Dateiname mit einer Silbe darin."""
         rc = self._lauf(tmp_path, monkeypatch, "Erfundenes Verfahren.\n")
         assert rc == 0
+
+
+def test_worktree_nimmt_die_liste_des_urspruenglichen_checkouts(tmp_path, monkeypatch):
+    """Ohne Qdrant greift im Worktree die Liste des ursprünglichen Checkouts.
+
+    Sie ist nicht versioniert und fehlt darum in jedem `git worktree add`.
+    Unter Windows-Git mit Windows-Python (ohne `qdrant_client`) lief die
+    Namenspruefung dort sonst still nur auf Muster.
+    """
+    import builtins
+    import shutil
+    import subprocess
+
+    import pytest
+
+    if not shutil.which("git"):
+        pytest.skip("git fehlt")
+    main, wt = tmp_path / "main", tmp_path / "wt"
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    subprocess.run(git + ["init", "-q", str(main)], check=True)
+    subprocess.run(git + ["-C", str(main), "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+    subprocess.run(git + ["-C", str(main), "worktree", "add", "-q", str(wt)], check=True)
+    (main / privacy_check.DENYLIST).write_text("# Kopf\nErfundene Person\n", encoding="utf-8")
+
+    echt = builtins.__import__
+
+    def ohne_qdrant(name, *a, **k):
+        if name.startswith("qdrant_client"):
+            raise ImportError(name)
+        return echt(name, *a, **k)
+
+    monkeypatch.setattr(builtins, "__import__", ohne_qdrant)
+    monkeypatch.chdir(wt)
+    names, source = privacy_check.names_from_index()
+    assert names == {"Erfundene Person"}
+    assert "(Index nicht erreichbar)" in source

@@ -1173,20 +1173,20 @@ eigener Nachlauf (`ingest/caption_pass.py`), über Nacht oder auf Teilmengen
 
 **Noch nicht drin:**
 - **Videos:** Die Beschreibung kostet auf der RTX 5090 rund 6–8 s je Video ([#65](https://github.com/crack666/photovault/issues/65), gemessen 22. und 25.11.2026, [docs/performance.md](docs/performance.md#videos-probe-und-etappenplan)). Auf anderen Karten ist sie nicht gemessen. Hier stand bis 25.11.2026 „noch kein Messwert“.
-- **SigLIP 2:** Das Szenenmodell wechselt von CLIP auf SigLIP 2 ([#66](https://github.com/crack666/photovault/issues/66)). Gemessen am 10.11.2026, nur die Szenenstufe auf der GPU: SigLIP 2 schafft 40 Bilder/s, CLIP 27 Bilder/s ([#59](https://github.com/crack666/photovault/issues/59), [docs/performance.md](docs/performance.md#bildmodell-clip-l14-gegen-siglip-2)). Der Grundindex sollte also nicht langsamer werden. Auf der CPU sind es rund 0,4 s je Bild (gemessen 25.11.2026, 20 Vorschaubilder, 24 Threads). Die Grundindex-Zahlen oben sind weiter mit CLIP gemessen.
+- **SigLIP 2:** Das Szenenmodell ist seit 25.11.2026 SigLIP 2 statt CLIP ([#66](https://github.com/crack666/photovault/issues/66), geschlossen); im Archiv oben stehen alle 19 564 Punkte auch in `photos_siglip2` (gemessen 07.12.2026 per `points/count`). Hier stand bis 07.12.2026 „Das Szenenmodell wechselt von CLIP auf SigLIP 2“. Was fehlt, ist der Grundindex-Durchsatz mit SigLIP 2. Gemessen am 10.11.2026, nur die Szenenstufe auf der GPU: SigLIP 2 schafft 40 Bilder/s, CLIP 27 Bilder/s ([#59](https://github.com/crack666/photovault/issues/59), [docs/performance.md](docs/performance.md#bildmodell-clip-l14-gegen-siglip-2)). Der Grundindex sollte also nicht langsamer werden. Auf der CPU sind es rund 0,4 s je Bild (gemessen 25.11.2026, 20 Vorschaubilder, 24 Threads). Die Grundindex-Zahlen oben sind weiter mit CLIP gemessen.
 
 ## Status
 
 Gegen ein echtes Archiv gemessen (43 000 Bilder auf einer NAS). Stand
-**06.11.2026**, gezählt per `points/count` und `facet` auf den Collections
+**07.12.2026**, gezählt per `points/count` und `facet` auf den Collections
 `photos` und `faces` im laufenden Qdrant:
 
 | | |
 |---|---|
 | indiziert | 19 564 Punkte: 17 227 Fotos und 2 337 Videos · 37 187 Gesichter |
 | Kanäle | 9 004 eigene Aufnahmen · 8 858 empfangen · 1 693 verschickt · 9 Rest |
-| Gesichter benannt | 18 035 von 37 187, weiter per „Wer ist das?" |
-| Captions | 17 178 Punkte, davon 17 169 Fotos (99,7 % der Fotos) und 9 Videos |
+| Gesichter benannt | 18 047 von 37 187, weiter per „Wer ist das?" |
+| Captions | 17 263 Punkte, davon 17 227 Fotos (alle) und 36 Videos |
 
 Aus dem ersten Ingest (17 453 Fotos, nicht neu gemessen):
 
@@ -1199,7 +1199,12 @@ Aus dem ersten Ingest (17 453 Fotos, nicht neu gemessen):
 
 Offen: Ortserkennung ausbauen. Videos werden seit PR #11 (14.09.2026)
 eingelesen, als Poster gezeigt und stehen auf der Karte; Captions haben sie
-bisher kaum (9 von 2 337).
+bisher kaum (36 von 2 337).
+
+*Nachgemessen 07.12.2026: Punkte, Kanäle und Gesichter unverändert. Am
+06.11.2026 stand hier „Gesichter benannt 18 035“, Captions „17 178 Punkte,
+davon 17 169 Fotos (99,7 % der Fotos) und 9 Videos“ und im Offen-Satz „9 von
+2 337“.*
 
 *Korrigiert 06.11.2026 (#61). Vorher stand hier: „17 453 Fotos, 27 968
 Gesichter, 0 Fehler“, Kanäle „10 014 empfangen · 5 691 eigene Aufnahmen · 1 732
@@ -1221,8 +1226,11 @@ python -m tools.privacy_check --install # als pre-commit-Hook einrichten
 ```
 
 Die Prüfung kennt die echten Namen, weil sie im laufenden Index stehen — eine
-handgepflegte Liste veraltet mit jedem neuen Label. Zusätzlich sucht sie nach
-Schlüsseln, privaten IP-Adressen und E-Mail-Adressen.
+handgepflegte Liste veraltet mit jedem neuen Label. Ist Qdrant nicht
+erreichbar (oder fehlt dem Python des Hooks `qdrant_client`), nimmt sie die
+lokale Kopie `.privacy-denylist`, in einem `git worktree` die des
+ursprünglichen Checkouts. Zusätzlich sucht sie nach Schlüsseln, privaten IP-Adressen
+und E-Mail-Adressen.
 
 ### Issues und Pull Requests zählen mit
 
