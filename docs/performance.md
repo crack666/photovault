@@ -401,10 +401,18 @@ Je Etappe 580 Videos: am GPU-Tor reservieren (110 min), rechnen, freigeben,
 90 s Luft für Läufe mit Vorrang. Tor zu heißt Exit 75, derselbe Befehl macht
 später weiter: die Auswahl ist „ohne `caption_de`“, und ein Abbruch verliert
 höchstens die laufende Runde. Dateien bleiben unangetastet. Protokoll ohne
-Namen: `~/.local/share/photovault/nachtlauf/<datum>.log`. Offen am 25.11.2026
-19:20: **2 301** Videos, bei 5,6–10,8 s zwischen 3 h 35 min und 6 h 55 min.
+Namen: `~/.local/share/photovault/nachtlauf/<datum>.log`.
 (Bis 25.11.2026 stand hier der Plan von Hand: vier Aufrufe von
 `ingest.caption_pass --kind video --limit 580 --no-exif`.)
+
+**Endstand** (`caption_etappen --dry-run` je Art, 08.12.2026 14:47, danach
+Karte neu gerechnet, Exit 0): Fotos **0** offen, Videos **1 von 2 337** offen,
+und das ist eine unlesbare Datei, die jeder Lauf als „unlesbar“ meldet. Die
+letzten Etappen am 08.12. lagen bei 4,0–4,2 s/Video mit warmem Modell. Zweimal
+an dem Tag brach eine Etappe mit Exit 75 ab, weil der Tor-Dienst nicht
+antwortete (ReadTimeout); derselbe Befehl machte danach weiter.
+(Bis 08.12.2026 stand hier „Offen am 25.11.2026 19:20: **2 301** Videos, bei
+5,6–10,8 s zwischen 3 h 35 min und 6 h 55 min“.)
 
 ### Messfehler, die ich unterwegs gemacht habe
 
