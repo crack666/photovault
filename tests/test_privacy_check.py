@@ -143,3 +143,19 @@ def test_worktree_nimmt_die_liste_des_urspruenglichen_checkouts(tmp_path, monkey
     names, source = privacy_check.names_from_index()
     assert names == {"Erfundene Person"}
     assert "(Index nicht erreichbar)" in source
+
+
+def test_git_fehler_ist_kein_nichts_zu_pruefen(tmp_path, monkeypatch, capsys):
+    """Scheitert Git, sperrt die Pruefung, statt still Exit 0 zu melden.
+
+    Ein unter Windows angelegter Worktree hat in `.git` einen `D:/`-Pfad; in
+    WSL scheitert dort `git ls-files`. Bis 09.12.2026 hiess das "Nichts zu
+    prüfen." und Exit 0 -- auch als pre-commit-Hook.
+    """
+    (tmp_path / ".git").write_text("gitdir: /gibt/es/nicht\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(privacy_check, "names_from_index", lambda url=None: (set(), ""))
+    for staged in ([], ["--staged"]):
+        monkeypatch.setattr(sys, "argv", ["privacy_check", *staged])
+        assert privacy_check.main() == 2
+        assert "nichts geprüft" in capsys.readouterr().out

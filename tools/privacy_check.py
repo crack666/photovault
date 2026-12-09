@@ -196,9 +196,24 @@ def terms_from(names: set[str]) -> list[str]:
     return sorted(terms, key=len, reverse=True)
 
 
+class GitFehler(RuntimeError):
+    """Git lief, aber nicht erfolgreich -- die Dateiliste ist dann unbekannt."""
+
+
 def files_to_check(staged: bool) -> list[str]:
-    paths = _git("diff", "--cached", "--name-only", "--diff-filter=ACM") if staged \
-        else _git("ls-files")
+    """Die zu pruefenden Dateien; `GitFehler`, wenn Git sie nicht liefern kann.
+
+    Bis 09.12.2026 schluckte `_git` den Fehler, und die Pruefung meldete
+    "Nichts zu prüfen." mit Exit 0. Real: ein unter Windows angelegter Worktree,
+    in WSL geprueft -- die `.git`-Datei nennt einen `D:/`-Pfad, `git ls-files`
+    scheitert, und kein einziger Name wurde gesucht.
+    """
+    args = ["diff", "--cached", "--name-only", "--diff-filter=ACM"] if staged \
+        else ["ls-files"]
+    out = subprocess.run(["git", *args], capture_output=True, text=True)
+    if out.returncode != 0:
+        raise GitFehler(out.stderr.strip() or f"git {args[0]} endete mit {out.returncode}")
+    paths = [line for line in out.stdout.split("\n") if line.strip()]
     return [p for p in paths
             if p not in SKIP_FILES and not p.lower().endswith(SKIP_SUFFIXES)]
 
@@ -324,7 +339,11 @@ def main() -> int:
         print("Bitte umformulieren.")
         return 1
 
-    paths = files_to_check(args.staged)
+    try:
+        paths = files_to_check(args.staged)
+    except GitFehler as err:
+        print(f"Git liefert keine Dateiliste, nichts geprüft: {err}")
+        return 2
     if not paths:
         print("Nichts zu prüfen.")
         return 0
