@@ -1229,8 +1229,14 @@ Die Prüfung kennt die echten Namen, weil sie im laufenden Index stehen — eine
 handgepflegte Liste veraltet mit jedem neuen Label. Ist Qdrant nicht
 erreichbar (oder fehlt dem Python des Hooks `qdrant_client`), nimmt sie die
 lokale Kopie `.privacy-denylist`, in einem `git worktree` die des
-ursprünglichen Checkouts. Zusätzlich sucht sie nach Schlüsseln, privaten IP-Adressen
-und E-Mail-Adressen.
+ursprünglichen Checkouts. Dasselbe gilt für die beiden handgepflegten,
+unversionierten Listen `.privacy-terms` (eigene private Begriffe, Vorlage
+`.privacy-terms.example`) und `.privacy-allow` (Alltagswörter, die als
+Namensbestandteil durchgehen); bis 09.12.2026 fehlten sie in jedem Worktree.
+Zusätzlich sucht sie nach Schlüsseln, privaten IP-Adressen
+und E-Mail-Adressen. Liefert Git keine Dateiliste (etwa ein unter Windows
+angelegter Worktree, in WSL geprüft), endet sie mit Exit 2, statt „Nichts zu
+prüfen.“ zu melden.
 
 ### Issues und Pull Requests zählen mit
 

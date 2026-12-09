@@ -149,28 +149,46 @@ def _denylist_paths() -> list[str]:
     bis 07.12.2026 still auf "nur Muster" zurueck, obwohl der urspruengliche Checkout
     die Liste hatte.
     """
-    paths = [DENYLIST]
+    return _lokale_pfade(DENYLIST)
+
+
+def _lokale_pfade(name: str) -> list[str]:
+    """`name` hier, dahinter derselbe Name im urspruenglichen Checkout.
+
+    Gilt fuer alle drei unversionierten Listen. Bis 09.12.2026 fiel nur die
+    Namensliste auf den urspruenglichen Checkout zurueck; `.privacy-allow` und
+    `.privacy-terms` fehlten in jedem Worktree. Gemessen 09.12.2026: 21
+    Fehlalarme auf erlaubte Alltagswoerter, die der urspruengliche Checkout
+    nicht meldet; eine `.privacy-terms` waere dort ebenso nicht gesucht worden.
+    """
+    paths = [name]
     common = _git("rev-parse", "--path-format=absolute", "--git-common-dir")
     if common:
-        main = os.path.join(os.path.dirname(common[0].rstrip("/\\")), DENYLIST)
-        if os.path.abspath(main) != os.path.abspath(DENYLIST):
+        main = os.path.join(os.path.dirname(common[0].rstrip("/\\")), name)
+        if os.path.abspath(main) != os.path.abspath(name):
             paths.append(main)
     return paths
 
 
+def _erste_vorhandene(name: str) -> str | None:
+    return next((p for p in _lokale_pfade(name) if os.path.exists(p)), None)
+
+
 def extra_terms() -> set[str]:
     """Selbst gepflegte Begriffe aus `.privacy-terms`."""
-    if not os.path.exists(EXTRA_TERMS):
+    pfad = _erste_vorhandene(EXTRA_TERMS)
+    if not pfad:
         return set()
-    with open(EXTRA_TERMS, encoding="utf-8") as fh:
+    with open(pfad, encoding="utf-8") as fh:
         return {ln.strip() for ln in fh if ln.strip() and not ln.lstrip().startswith("#")}
 
 
 def allowed_parts() -> set[str]:
     """Namensbestandteile aus `.privacy-allow`, klein geschrieben."""
-    if not os.path.exists(ALLOW_TERMS):
+    pfad = _erste_vorhandene(ALLOW_TERMS)
+    if not pfad:
         return set()
-    with open(ALLOW_TERMS, encoding="utf-8") as fh:
+    with open(pfad, encoding="utf-8") as fh:
         return {ln.strip().lower() for ln in fh
                 if ln.strip() and not ln.lstrip().startswith("#")}
 

@@ -159,3 +159,31 @@ def test_git_fehler_ist_kein_nichts_zu_pruefen(tmp_path, monkeypatch, capsys):
         monkeypatch.setattr(sys, "argv", ["privacy_check", *staged])
         assert privacy_check.main() == 2
         assert "nichts geprüft" in capsys.readouterr().out
+
+
+def test_worktree_nimmt_auch_erlaubte_und_eigene_begriffe_mit(tmp_path, monkeypatch):
+    """`.privacy-allow` und `.privacy-terms` gelten auch im Worktree.
+
+    Bis 09.12.2026 fiel nur die Namensliste auf den urspruenglichen Checkout
+    zurueck. Im Worktree meldete die Pruefung darum 21 Alltagswoerter, die der
+    Checkout erlaubt -- und eigene Begriffe haette sie dort nicht gesucht.
+    """
+    import shutil
+    import subprocess
+
+    import pytest
+
+    if not shutil.which("git"):
+        pytest.skip("git fehlt")
+    main, wt = tmp_path / "main", tmp_path / "wt"
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    subprocess.run(git + ["init", "-q", str(main)], check=True)
+    subprocess.run(git + ["-C", str(main), "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+    subprocess.run(git + ["-C", str(main), "worktree", "add", "-q", str(wt)], check=True)
+    (main / privacy_check.ALLOW_TERMS).write_text("Quastel\n", encoding="utf-8")
+    (main / privacy_check.EXTRA_TERMS).write_text("Erfundene Gasse\n", encoding="utf-8")
+
+    monkeypatch.chdir(wt)
+    terms = set(privacy_check.terms_from({"Kim Quastel"}))
+    assert "Quastel" not in terms
+    assert {"Kim Quastel", "Erfundene Gasse"} <= terms
