@@ -1178,7 +1178,7 @@ eigener Nachlauf (`ingest/caption_pass.py`), über Nacht oder auf Teilmengen
 ## Status
 
 Gegen ein echtes Archiv gemessen (43 000 Bilder auf einer NAS). Stand
-**07.12.2026**, gezählt per `points/count` und `facet` auf den Collections
+**07.12.2026** (Captions 09.12.2026), gezählt per `points/count` und `facet` auf den Collections
 `photos` und `faces` im laufenden Qdrant:
 
 | | |
@@ -1186,7 +1186,7 @@ Gegen ein echtes Archiv gemessen (43 000 Bilder auf einer NAS). Stand
 | indiziert | 19 564 Punkte: 17 227 Fotos und 2 337 Videos · 37 187 Gesichter |
 | Kanäle | 9 004 eigene Aufnahmen · 8 858 empfangen · 1 693 verschickt · 9 Rest |
 | Gesichter benannt | 18 047 von 37 187, weiter per „Wer ist das?" |
-| Captions | 17 263 Punkte, davon 17 227 Fotos (alle) und 36 Videos |
+| Captions | 19 563 Punkte, davon 17 227 Fotos (alle) und 2 336 Videos (eine Datei unlesbar) |
 
 Aus dem ersten Ingest (17 453 Fotos, nicht neu gemessen):
 
@@ -1198,8 +1198,13 @@ Aus dem ersten Ingest (17 453 Fotos, nicht neu gemessen):
 | Durchsatz | 26,2 Fotos/s |
 
 Offen: Ortserkennung ausbauen. Videos werden seit PR #11 (14.09.2026)
-eingelesen, als Poster gezeigt und stehen auf der Karte; Captions haben sie
-bisher kaum (36 von 2 337).
+eingelesen, als Poster gezeigt und stehen auf der Karte; Captions haben seit
+den Etappen von #65 alle bis auf eine unlesbare Datei (2 336 von 2 337).
+
+*Nachgemessen 09.12.2026 (`points/count` mit `caption_de`): Captions 19 563
+Punkte, davon 2 336 Videos; Punkte und benannte Gesichter unverändert. Am
+07.12.2026 stand hier „Captions 17 263 Punkte, davon 17 227 Fotos (alle) und 36
+Videos“ und im Offen-Satz „bisher kaum (36 von 2 337)“.*
 
 *Nachgemessen 07.12.2026: Punkte, Kanäle und Gesichter unverändert. Am
 06.11.2026 stand hier „Gesichter benannt 18 035“, Captions „17 178 Punkte,
