@@ -187,3 +187,25 @@ def test_worktree_nimmt_auch_erlaubte_und_eigene_begriffe_mit(tmp_path, monkeypa
     terms = set(privacy_check.terms_from({"Kim Quastel"}))
     assert "Quastel" not in terms
     assert {"Kim Quastel", "Erfundene Gasse"} <= terms
+
+
+def test_bericht_bricht_in_cp1252_nicht_ab(tmp_path, monkeypatch):
+    """Ein Fundtext mit "→" darf den Bericht unter Windows nicht abbrechen.
+
+    Windows-Python schreibt in eine Pipe mit cp1252; bis 09.12.2026 endete
+    der Bericht dort mit UnicodeEncodeError mitten in den Fundstellen.
+    """
+    import io
+
+    datei = tmp_path / "text.md"
+    datei.write_text("Erfundene Person → Ziel\n", encoding="utf-8")
+    roh = io.BytesIO()
+    strom = io.TextIOWrapper(roh, encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", strom)
+    monkeypatch.setattr(privacy_check, "names_from_index",
+                        lambda *a, **k: ({"Erfundene Person"}, "Test"))
+    monkeypatch.setattr(privacy_check, "extra_terms", lambda *a, **k: set())
+    monkeypatch.setattr(sys, "argv", ["pv", "--text", str(datei)])
+    assert privacy_check.main() == 1
+    strom.flush()
+    assert b"Bitte umformulieren." in roh.getvalue()

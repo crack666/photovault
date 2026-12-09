@@ -324,6 +324,13 @@ def main() -> int:
     parser.add_argument("--qdrant-url", default=None)
     args = parser.parse_args()
 
+    # Windows-Python schreibt in eine Pipe (Hook, `| tail`) mit cp1252. Ein
+    # Fundtext mit "→" brach den Bericht bis 09.12.2026 mit UnicodeEncodeError
+    # ab -- der Exit war zwar ungleich 0, die Fundstellen aber halb verloren.
+    for strom in (sys.stdout, sys.stderr):
+        if hasattr(strom, "reconfigure"):
+            strom.reconfigure(errors="backslashreplace")
+
     if args.install:
         return install_hook()
 
