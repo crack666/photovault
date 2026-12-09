@@ -149,28 +149,46 @@ def _denylist_paths() -> list[str]:
     bis 07.12.2026 still auf "nur Muster" zurueck, obwohl der urspruengliche Checkout
     die Liste hatte.
     """
-    paths = [DENYLIST]
+    return _lokale_pfade(DENYLIST)
+
+
+def _lokale_pfade(name: str) -> list[str]:
+    """`name` hier, dahinter derselbe Name im urspruenglichen Checkout.
+
+    Gilt fuer alle drei unversionierten Listen. Bis 09.12.2026 fiel nur die
+    Namensliste auf den urspruenglichen Checkout zurueck; `.privacy-allow` und
+    `.privacy-terms` fehlten in jedem Worktree. Gemessen 09.12.2026: 21
+    Fehlalarme auf erlaubte Alltagswoerter, die der urspruengliche Checkout
+    nicht meldet; eine `.privacy-terms` waere dort ebenso nicht gesucht worden.
+    """
+    paths = [name]
     common = _git("rev-parse", "--path-format=absolute", "--git-common-dir")
     if common:
-        main = os.path.join(os.path.dirname(common[0].rstrip("/\\")), DENYLIST)
-        if os.path.abspath(main) != os.path.abspath(DENYLIST):
+        main = os.path.join(os.path.dirname(common[0].rstrip("/\\")), name)
+        if os.path.abspath(main) != os.path.abspath(name):
             paths.append(main)
     return paths
 
 
+def _erste_vorhandene(name: str) -> str | None:
+    return next((p for p in _lokale_pfade(name) if os.path.exists(p)), None)
+
+
 def extra_terms() -> set[str]:
     """Selbst gepflegte Begriffe aus `.privacy-terms`."""
-    if not os.path.exists(EXTRA_TERMS):
+    pfad = _erste_vorhandene(EXTRA_TERMS)
+    if not pfad:
         return set()
-    with open(EXTRA_TERMS, encoding="utf-8") as fh:
+    with open(pfad, encoding="utf-8") as fh:
         return {ln.strip() for ln in fh if ln.strip() and not ln.lstrip().startswith("#")}
 
 
 def allowed_parts() -> set[str]:
     """Namensbestandteile aus `.privacy-allow`, klein geschrieben."""
-    if not os.path.exists(ALLOW_TERMS):
+    pfad = _erste_vorhandene(ALLOW_TERMS)
+    if not pfad:
         return set()
-    with open(ALLOW_TERMS, encoding="utf-8") as fh:
+    with open(pfad, encoding="utf-8") as fh:
         return {ln.strip().lower() for ln in fh
                 if ln.strip() and not ln.lstrip().startswith("#")}
 
@@ -196,9 +214,24 @@ def terms_from(names: set[str]) -> list[str]:
     return sorted(terms, key=len, reverse=True)
 
 
+class GitFehler(RuntimeError):
+    """Git lief, aber nicht erfolgreich -- die Dateiliste ist dann unbekannt."""
+
+
 def files_to_check(staged: bool) -> list[str]:
-    paths = _git("diff", "--cached", "--name-only", "--diff-filter=ACM") if staged \
-        else _git("ls-files")
+    """Die zu pruefenden Dateien; `GitFehler`, wenn Git sie nicht liefern kann.
+
+    Bis 09.12.2026 schluckte `_git` den Fehler, und die Pruefung meldete
+    "Nichts zu prüfen." mit Exit 0. Real: ein unter Windows angelegter Worktree,
+    in WSL geprueft -- die `.git`-Datei nennt einen `D:/`-Pfad, `git ls-files`
+    scheitert, und kein einziger Name wurde gesucht.
+    """
+    args = ["diff", "--cached", "--name-only", "--diff-filter=ACM"] if staged \
+        else ["ls-files"]
+    out = subprocess.run(["git", *args], capture_output=True, text=True)
+    if out.returncode != 0:
+        raise GitFehler(out.stderr.strip() or f"git {args[0]} endete mit {out.returncode}")
+    paths = [line for line in out.stdout.split("\n") if line.strip()]
     return [p for p in paths
             if p not in SKIP_FILES and not p.lower().endswith(SKIP_SUFFIXES)]
 
@@ -291,6 +324,13 @@ def main() -> int:
     parser.add_argument("--qdrant-url", default=None)
     args = parser.parse_args()
 
+    # Windows-Python schreibt in eine Pipe (Hook, `| tail`) mit cp1252. Ein
+    # Fundtext mit "→" brach den Bericht bis 09.12.2026 mit UnicodeEncodeError
+    # ab -- der Exit war zwar ungleich 0, die Fundstellen aber halb verloren.
+    for strom in (sys.stdout, sys.stderr):
+        if hasattr(strom, "reconfigure"):
+            strom.reconfigure(errors="backslashreplace")
+
     if args.install:
         return install_hook()
 
@@ -324,7 +364,11 @@ def main() -> int:
         print("Bitte umformulieren.")
         return 1
 
-    paths = files_to_check(args.staged)
+    try:
+        paths = files_to_check(args.staged)
+    except GitFehler as err:
+        print(f"Git liefert keine Dateiliste, nichts geprüft: {err}")
+        return 2
     if not paths:
         print("Nichts zu prüfen.")
         return 0

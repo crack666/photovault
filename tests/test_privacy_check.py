@@ -143,3 +143,69 @@ def test_worktree_nimmt_die_liste_des_urspruenglichen_checkouts(tmp_path, monkey
     names, source = privacy_check.names_from_index()
     assert names == {"Erfundene Person"}
     assert "(Index nicht erreichbar)" in source
+
+
+def test_git_fehler_ist_kein_nichts_zu_pruefen(tmp_path, monkeypatch, capsys):
+    """Scheitert Git, sperrt die Pruefung, statt still Exit 0 zu melden.
+
+    Ein unter Windows angelegter Worktree hat in `.git` einen `D:/`-Pfad; in
+    WSL scheitert dort `git ls-files`. Bis 09.12.2026 hiess das "Nichts zu
+    prüfen." und Exit 0 -- auch als pre-commit-Hook.
+    """
+    (tmp_path / ".git").write_text("gitdir: /gibt/es/nicht\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(privacy_check, "names_from_index", lambda url=None: (set(), ""))
+    for staged in ([], ["--staged"]):
+        monkeypatch.setattr(sys, "argv", ["privacy_check", *staged])
+        assert privacy_check.main() == 2
+        assert "nichts geprüft" in capsys.readouterr().out
+
+
+def test_worktree_nimmt_auch_erlaubte_und_eigene_begriffe_mit(tmp_path, monkeypatch):
+    """`.privacy-allow` und `.privacy-terms` gelten auch im Worktree.
+
+    Bis 09.12.2026 fiel nur die Namensliste auf den urspruenglichen Checkout
+    zurueck. Im Worktree meldete die Pruefung darum 21 Alltagswoerter, die der
+    Checkout erlaubt -- und eigene Begriffe haette sie dort nicht gesucht.
+    """
+    import shutil
+    import subprocess
+
+    import pytest
+
+    if not shutil.which("git"):
+        pytest.skip("git fehlt")
+    main, wt = tmp_path / "main", tmp_path / "wt"
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+    subprocess.run(git + ["init", "-q", str(main)], check=True)
+    subprocess.run(git + ["-C", str(main), "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+    subprocess.run(git + ["-C", str(main), "worktree", "add", "-q", str(wt)], check=True)
+    (main / privacy_check.ALLOW_TERMS).write_text("Quastel\n", encoding="utf-8")
+    (main / privacy_check.EXTRA_TERMS).write_text("Erfundene Gasse\n", encoding="utf-8")
+
+    monkeypatch.chdir(wt)
+    terms = set(privacy_check.terms_from({"Kim Quastel"}))
+    assert "Quastel" not in terms
+    assert {"Kim Quastel", "Erfundene Gasse"} <= terms
+
+
+def test_bericht_bricht_in_cp1252_nicht_ab(tmp_path, monkeypatch):
+    """Ein Fundtext mit "→" darf den Bericht unter Windows nicht abbrechen.
+
+    Windows-Python schreibt in eine Pipe mit cp1252; bis 09.12.2026 endete
+    der Bericht dort mit UnicodeEncodeError mitten in den Fundstellen.
+    """
+    import io
+
+    datei = tmp_path / "text.md"
+    datei.write_text("Erfundene Person → Ziel\n", encoding="utf-8")
+    roh = io.BytesIO()
+    strom = io.TextIOWrapper(roh, encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", strom)
+    monkeypatch.setattr(privacy_check, "names_from_index",
+                        lambda *a, **k: ({"Erfundene Person"}, "Test"))
+    monkeypatch.setattr(privacy_check, "extra_terms", lambda *a, **k: set())
+    monkeypatch.setattr(sys, "argv", ["pv", "--text", str(datei)])
+    assert privacy_check.main() == 1
+    strom.flush()
+    assert b"Bitte umformulieren." in roh.getvalue()
