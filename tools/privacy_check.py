@@ -90,7 +90,8 @@ HOOKS = {
 
 
 def _git(*args: str) -> list[str]:
-    out = subprocess.run(["git", *args], capture_output=True, text=True)
+    out = subprocess.run(["git", *args], capture_output=True, encoding="utf-8",
+                         errors="replace")
     return [line for line in out.stdout.split("\n") if line.strip()]
 
 
@@ -218,6 +219,14 @@ class GitFehler(RuntimeError):
     """Git lief, aber nicht erfolgreich -- die Dateiliste ist dann unbekannt."""
 
 
+def _git_bytes(*args: str) -> bytes:
+    out = subprocess.run(["git", *args], capture_output=True)
+    if out.returncode != 0:
+        raise GitFehler(out.stderr.decode("utf-8", "replace").strip()
+                        or f"git {args[0]} endete mit {out.returncode}")
+    return out.stdout
+
+
 def files_to_check(staged: bool) -> list[str]:
     """Die zu pruefenden Dateien; `GitFehler`, wenn Git sie nicht liefern kann.
 
@@ -225,29 +234,43 @@ def files_to_check(staged: bool) -> list[str]:
     "Nichts zu prüfen." mit Exit 0. Real: ein unter Windows angelegter Worktree,
     in WSL geprueft -- die `.git`-Datei nennt einen `D:/`-Pfad, `git ls-files`
     scheitert, und kein einziger Name wurde gesucht.
+
+    `-z`, weil Git Pfade mit Umlaut sonst als `"\\303\\244.md"` ausgibt; so eine
+    Datei gibt es nicht, und sie blieb bis 10.12.2026 still ungeprueft.
+    `--no-renames`, weil eine umbenannte *und* geaenderte Datei sonst als `R`
+    gilt und durch den Filter fiel.
     """
-    args = ["diff", "--cached", "--name-only", "--diff-filter=ACM"] if staged \
-        else ["ls-files"]
-    out = subprocess.run(["git", *args], capture_output=True, text=True)
-    if out.returncode != 0:
-        raise GitFehler(out.stderr.strip() or f"git {args[0]} endete mit {out.returncode}")
-    paths = [line for line in out.stdout.split("\n") if line.strip()]
+    args = ["diff", "--cached", "--name-only", "--no-renames", "--diff-filter=ACM", "-z"] \
+        if staged else ["ls-files", "-z"]
+    paths = [os.fsdecode(p) for p in _git_bytes(*args).split(b"\0") if p]
     return [p for p in paths
             if p not in SKIP_FILES and not p.lower().endswith(SKIP_SUFFIXES)]
 
 
-def scan(paths: list[str], terms: list[str]) -> list[tuple[str, int, str, str]]:
+def _aus_dem_index(path: str) -> bytes:
+    """Was committet wird. Der Arbeitsbaum kann schon wieder anders aussehen."""
+    return _git_bytes("show", f":{path}")
+
+
+def _von_platte(path: str) -> bytes:
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+def scan(paths: list[str], terms: list[str],
+         lesen=_von_platte) -> list[tuple[str, int, str, str]]:
     hits: list[tuple[str, int, str, str]] = []
     compiled = [(re.compile(r"\b" + re.escape(t) + r"\b"), t) for t in terms]
     patterns = [(re.compile(p), why) for p, why in PATTERNS]
 
     for path in paths:
         try:
-            with open(path, encoding="utf-8") as fh:
-                lines = fh.readlines()
-        except (OSError, UnicodeDecodeError):
+            roh = lesen(path)
+        except OSError:
             continue
-        for no, line in enumerate(lines, 1):
+        # Ein einzelnes Byte, das kein UTF-8 ist, nahm bis 10.12.2026 die ganze
+        # Datei aus der Pruefung.
+        for no, line in enumerate(roh.decode("utf-8", "replace").splitlines(), 1):
             for rx, term in compiled:
                 if rx.search(line):
                     hits.append((path, no, f"Name „{term}“", line.strip()[:90]))
@@ -288,9 +311,11 @@ def hook_script(arg: str) -> str:
 
 
 def install_hook() -> int:
-    root = (_git("rev-parse", "--git-dir") or [".git"])[0]
+    # `--git-path hooks` statt `--git-dir`: in einem Worktree ist das
+    # `.git/worktrees/<name>`, und Hooks dort fuehrt Git nie aus.
+    root = (_git("rev-parse", "--git-path", "hooks") or [".git/hooks"])[0]
     for name, arg in HOOKS.items():
-        hook = os.path.join(root, "hooks", name)
+        hook = os.path.join(root, name)
         os.makedirs(os.path.dirname(hook), exist_ok=True)
         with open(hook, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(hook_script(arg))
@@ -346,10 +371,15 @@ def main() -> int:
             import tempfile
 
             tmp = tempfile.NamedTemporaryFile(
-                "w", suffix=".txt", delete=False, encoding="utf-8")
-            tmp.write(sys.stdin.read())
+                "wb", suffix=".txt", delete=False)
+            # Bytes: Windows-Python laese die Pipe als cp1252, und ein Name mit
+            # Umlaut waere darin nicht wiederzufinden.
+            tmp.write(sys.stdin.buffer.read())
             tmp.close()
             quelle = tmp.name
+        elif not os.path.isfile(quelle):
+            print(f"Nichts geprüft, Datei fehlt: {quelle}")
+            return 2
         try:
             hits = scan([quelle], terms)
         finally:
@@ -366,14 +396,14 @@ def main() -> int:
 
     try:
         paths = files_to_check(args.staged)
+        if not paths:
+            print("Nichts zu prüfen.")
+            return 0
+        hits = scan(paths, terms, _aus_dem_index if args.staged else _von_platte)
     except GitFehler as err:
-        print(f"Git liefert keine Dateiliste, nichts geprüft: {err}")
+        print(f"Git liefert die Dateien nicht, nichts geprüft: {err}")
         return 2
-    if not paths:
-        print("Nichts zu prüfen.")
-        return 0
 
-    hits = scan(paths, terms)
     scope = "im Commit" if args.staged else "im Repository"
     zusatz = f" + {len(extra)} eigene Begriffe" if extra else ""
     if names:
