@@ -9,7 +9,24 @@ selbst dorthin.
 """
 from __future__ import annotations
 
+import os
+
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def _kein_geerbtes_git(monkeypatch):
+    """Git in Tests meint das Wegwerf-Repo, nie das, aus dem pytest startet.
+
+    Laeuft pytest in einem Git-Hook oder mit gesetztem `GIT_DIR` (so macht man
+    einen Windows-Worktree in WSL lesbar), gilt diese Variable vor dem Pfad:
+    `git init tmp/main` richtet dann das echte Repo neu ein und setzt bei einem
+    Worktree dort `core.bare=true`. So geschehen am 09.12.2026, nachgestellt am
+    10.12.2026.
+    """
+    for name in list(os.environ):
+        if name.startswith("GIT_"):
+            monkeypatch.delenv(name)
 
 
 @pytest.fixture(autouse=True)
