@@ -1,4 +1,10 @@
+import io
+import os
+import shutil
+import subprocess
 import sys
+
+import pytest
 
 from tools import privacy_check
 from tools.privacy_check import hook_script
@@ -117,10 +123,6 @@ def test_worktree_nimmt_die_liste_des_urspruenglichen_checkouts(tmp_path, monkey
     Namenspruefung dort sonst still nur auf Muster.
     """
     import builtins
-    import shutil
-    import subprocess
-
-    import pytest
 
     if not shutil.which("git"):
         pytest.skip("git fehlt")
@@ -168,11 +170,6 @@ def test_worktree_nimmt_auch_erlaubte_und_eigene_begriffe_mit(tmp_path, monkeypa
     zurueck. Im Worktree meldete die Pruefung darum 21 Alltagswoerter, die der
     Checkout erlaubt -- und eigene Begriffe haette sie dort nicht gesucht.
     """
-    import shutil
-    import subprocess
-
-    import pytest
-
     if not shutil.which("git"):
         pytest.skip("git fehlt")
     main, wt = tmp_path / "main", tmp_path / "wt"
@@ -195,8 +192,6 @@ def test_bericht_bricht_in_cp1252_nicht_ab(tmp_path, monkeypatch):
     Windows-Python schreibt in eine Pipe mit cp1252; bis 09.12.2026 endete
     der Bericht dort mit UnicodeEncodeError mitten in den Fundstellen.
     """
-    import io
-
     datei = tmp_path / "text.md"
     datei.write_text("Erfundene Person → Ziel\n", encoding="utf-8")
     roh = io.BytesIO()
@@ -209,3 +204,155 @@ def test_bericht_bricht_in_cp1252_nicht_ab(tmp_path, monkeypatch):
     assert privacy_check.main() == 1
     strom.flush()
     assert b"Bitte umformulieren." in roh.getvalue()
+
+
+class TestWasImCommitLandet:
+    """`--staged` prueft genau das, was committet wird -- an echten Git-Repos.
+
+    Diese Faelle liefen bis 10.12.2026 mit "Nichts gefunden." oder "Nichts
+    zu prüfen." und Exit 0 durch den Hook.
+    """
+
+    @pytest.fixture
+    def repo(self, tmp_path, monkeypatch):
+        if not shutil.which("git"):
+            pytest.skip("git fehlt")
+        monkeypatch.setattr(privacy_check, "names_from_index",
+                            lambda *a, **k: ({"Erfundene Person"}, "Test"))
+        monkeypatch.setattr(sys, "argv", ["pv", "--staged"])
+        ziel = tmp_path / "repo"
+        subprocess.run(["git", "init", "-q", str(ziel)], check=True)
+        monkeypatch.chdir(ziel)
+        return ziel
+
+    def _git(self, *args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t",
+                        "-c", "commit.gpgsign=false", *args], check=True)
+
+    def test_dateiname_mit_umlaut(self, repo, monkeypatch):
+        (repo / "Übersicht.md").write_text("Erfundene Person\n", encoding="utf-8")
+        self._git("add", ".")
+        assert privacy_check.main() == 1
+        monkeypatch.setattr(sys, "argv", ["pv"])
+        assert privacy_check.main() == 1
+
+    def test_umbenannt_und_geaendert(self, repo):
+        text = "".join(f"Zeile {i}\n" for i in range(40))
+        (repo / "alt.md").write_text(text, encoding="utf-8")
+        self._git("add", ".")
+        self._git("commit", "-q", "-m", "x")
+        self._git("mv", "alt.md", "neu.md")
+        (repo / "neu.md").write_text(text + "Erfundene Person\n", encoding="utf-8")
+        self._git("add", ".")
+        assert privacy_check.main() == 1
+
+    def test_index_zaehlt_nicht_der_arbeitsbaum(self, repo):
+        (repo / "a.md").write_text("Erfundene Person\n", encoding="utf-8")
+        self._git("add", ".")
+        (repo / "a.md").write_text("sauber\n", encoding="utf-8")
+        assert privacy_check.main() == 1
+
+    def test_ein_fremdes_byte_nimmt_die_datei_nicht_aus(self, repo):
+        (repo / "a.md").write_bytes(b"gr\xfcn\nErfundene Person\n")
+        self._git("add", ".")
+        assert privacy_check.main() == 1
+
+    def test_hooks_aus_dem_worktree_landen_wo_git_sie_ausfuehrt(self, repo, monkeypatch):
+        self._git("commit", "-q", "--allow-empty", "-m", "x")
+        self._git("worktree", "add", "-q", "../wt")
+        monkeypatch.chdir(repo.parent / "wt")
+        privacy_check.install_hook()
+        assert (repo / ".git" / "hooks" / "pre-commit").read_text(
+            encoding="utf-8") == hook_script("--staged")
+
+
+def test_geerbtes_git_dir_erreicht_keinen_test():
+    """Sonst richtet `git init` im Test das echte Repo neu ein (`core.bare`).
+
+    Ein eigener pytest-Lauf mit `GIT_DIR`, weil die Fixture aus conftest.py
+    hier schon aufgeraeumt hat.
+    """
+    if os.environ.get("PV_INNERER_LAUF"):
+        assert not [n for n in os.environ if n.startswith("GIT_")]
+        return
+    umgebung = {**os.environ, "PV_INNERER_LAUF": "1", "GIT_DIR": "/gibt/es/nicht"}
+    lauf = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+         f"{__file__}::test_geerbtes_git_dir_erreicht_keinen_test"],
+        env=umgebung, capture_output=True, text=True,
+        cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    assert lauf.returncode == 0, lauf.stdout
+
+
+def test_text_datei_fehlt_ist_nicht_sauber(tmp_path, monkeypatch):
+    monkeypatch.setattr(privacy_check, "names_from_index", lambda *a, **k: (set(), ""))
+    monkeypatch.setattr(sys, "argv", ["pv", "--text", str(tmp_path / "fehlt.md")])
+    assert privacy_check.main() == 2
+
+
+def test_stdin_ist_utf8_auch_unter_windows(monkeypatch):
+    """Windows-Python laese die Pipe als cp1252 und faende keinen Umlaut-Namen."""
+    strom = io.TextIOWrapper(io.BytesIO("Jörna Quastel\n".encode()), encoding="cp1252")
+    monkeypatch.setattr(sys, "stdin", strom)
+    monkeypatch.setattr(privacy_check, "names_from_index",
+                        lambda *a, **k: ({"Jörna Quastel"}, "Test"))
+    monkeypatch.setattr(privacy_check, "allowed_parts", lambda: {"quastel"})
+    monkeypatch.setattr(sys, "argv", ["pv", "--text", "-"])
+    assert privacy_check.main() == 1
+
+
+@pytest.mark.skipif(os.name == "nt", reason="sh-Skript, braucht eine POSIX-Shell")
+class TestGhPrivat:
+    """Jede Schreibweise, die `gh` annimmt, geht vorher durch die Pruefung.
+
+    `gh`, `git` und die Namensquelle sind Attrappen: gesucht wird das
+    Muster "private IP-Adresse", das ohne Namensliste greift.
+    """
+
+    FUND = "Kiste unter 192.168." + "7.7"
+
+    def _lauf(self, tmp_path, *args, stdin=""):
+        wurzel = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        bin_ = tmp_path / "bin"
+        bin_.mkdir()
+        skripte = {
+            "gh": f'#!/bin/sh\ncat > "{tmp_path}/gesendet"\n',
+            "git": f'#!/bin/sh\necho "{wurzel}"\n',
+        }
+        for name, text in skripte.items():
+            (bin_ / name).write_text(text, encoding="utf-8")
+            (bin_ / name).chmod(0o755)
+        venv = tmp_path / "venv" / "bin"
+        venv.mkdir(parents=True)
+        (venv / "python").write_text(
+            f'#!/bin/sh\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
+        (venv / "python").chmod(0o755)
+        # Port 9 antwortet nicht: kein Zugriff auf den echten Index.
+        umgebung = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}",
+                    "VIRTUAL_ENV": str(tmp_path / "venv"),
+                    "QDRANT_URL": "http://127.0.0.1:9", "TMPDIR": str(tmp_path)}
+        rc = subprocess.run(["sh", os.path.join(wurzel, "tools", "gh-privat"), *args],
+                            env=umgebung, input=stdin, text=True,
+                            capture_output=True).returncode
+        assert not list(tmp_path.glob("tmp.*")), "der Text bleibt in /tmp liegen"
+        gesendet = tmp_path / "gesendet"
+        return rc, gesendet.read_text(encoding="utf-8") if gesendet.exists() else None
+
+    @pytest.mark.parametrize("args", [
+        ("issue", "create", "--body", FUND),
+        ("issue", "create", f"--body={FUND}"),
+        ("issue", "create", f"-b{FUND}"),
+        ("issue", "close", "5", "--comment", FUND),
+        ("pr", "review", "5", "-c", "-b", FUND),
+        ("release", "create", "v1", "--notes", FUND),
+        ("issue", "create", "-F", "/dev/null/gibtsnicht"),
+    ])
+    def test_sperrt(self, tmp_path, args):
+        assert self._lauf(tmp_path, *args) == (1, None)
+
+    def test_stdin_wird_geprueft(self, tmp_path):
+        assert self._lauf(tmp_path, "pr", "create", "-F", "-", stdin=self.FUND) == (1, None)
+
+    def test_sauberes_stdin_kommt_bei_gh_an(self, tmp_path):
+        assert self._lauf(tmp_path, "pr", "create", "-F", "-",
+                          stdin="sauber\n") == (0, "sauber\n")

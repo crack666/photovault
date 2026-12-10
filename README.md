@@ -734,7 +734,8 @@ bricht.** Wer beides nicht nennen kann, schreibt ihn nicht. Gemessen am
 12.09.2026: 1.020 Tests, davon 164 mit einem einzigen `assert` gegen ein
 Literal — dünn ist nicht gleich sinnlos (ein 400 auf eine leere Liste ist ein
 Vertrag), aber „der Code sagt dasselbe" reicht nicht. Die Suite läuft in
-15–25 s; nicht die Zahl kostet, sondern Tests, die einen Umbau blockieren,
+32–37 s (WSL, Repo auf `D:`, gemessen 10.12.2026; vorher stand hier 15–25 s);
+nicht die Zahl kostet, sondern Tests, die einen Umbau blockieren,
 ohne ein Verhalten zu schützen.
 
 ### Starten, ohne etwas zu beantworten
@@ -1172,7 +1173,7 @@ eigener Nachlauf (`ingest/caption_pass.py`), über Nacht oder auf Teilmengen
 (`--person`, `--album`). Auf der CPU sind die Beschreibungen nicht gemessen.
 
 **Noch nicht drin:**
-- **Videos:** Die Beschreibung kostet auf der RTX 5090 rund 6–8 s je Video ([#65](https://github.com/crack666/photovault/issues/65), gemessen 22. und 25.11.2026, [docs/performance.md](docs/performance.md#videos-probe-und-etappenplan)). Auf anderen Karten ist sie nicht gemessen. Hier stand bis 25.11.2026 „noch kein Messwert“.
+- **Videos:** Die Beschreibung kostet auf der RTX 5090 mit warmem Modell 4,0–4,2 s je Video ([#65](https://github.com/crack666/photovault/issues/65), letzte Etappen am 08.12.2026, [docs/performance.md](docs/performance.md#videos-probe-und-etappenplan)). Auf anderen Karten ist sie nicht gemessen. Hier stand bis 10.12.2026 „rund 6–8 s je Video“ aus kurzen Proben vom 22. und 25.11.2026.
 - **SigLIP 2:** Das Szenenmodell ist seit 25.11.2026 SigLIP 2 statt CLIP ([#66](https://github.com/crack666/photovault/issues/66), geschlossen); im Archiv oben stehen alle 19 564 Punkte auch in `photos_siglip2` (gemessen 07.12.2026 per `points/count`). Hier stand bis 07.12.2026 „Das Szenenmodell wechselt von CLIP auf SigLIP 2“. Was fehlt, ist der Grundindex-Durchsatz mit SigLIP 2. Gemessen am 10.11.2026, nur die Szenenstufe auf der GPU: SigLIP 2 schafft 40 Bilder/s, CLIP 27 Bilder/s ([#59](https://github.com/crack666/photovault/issues/59), [docs/performance.md](docs/performance.md#bildmodell-clip-l14-gegen-siglip-2)). Der Grundindex sollte also nicht langsamer werden. Auf der CPU sind es rund 0,4 s je Bild (gemessen 25.11.2026, 20 Vorschaubilder, 24 Threads). Die Grundindex-Zahlen oben sind weiter mit CLIP gemessen.
 
 ## Status
@@ -1227,7 +1228,7 @@ Beispiele, die zur Hand liegen.
 ```bash
 python -m tools.privacy_check           # alle versionierten Dateien
 python -m tools.privacy_check --text F  # beliebiger Text, "-" liest stdin
-python -m tools.privacy_check --install # als pre-commit-Hook einrichten
+python -m tools.privacy_check --install # als pre-commit- und commit-msg-Hook einrichten
 ```
 
 Die Prüfung kennt die echten Namen, weil sie im laufenden Index stehen — eine
@@ -1241,7 +1242,9 @@ Namensbestandteil durchgehen); bis 09.12.2026 fehlten sie in jedem Worktree.
 Zusätzlich sucht sie nach Schlüsseln, privaten IP-Adressen
 und E-Mail-Adressen. Liefert Git keine Dateiliste (etwa ein unter Windows
 angelegter Worktree, in WSL geprüft), endet sie mit Exit 2, statt „Nichts zu
-prüfen.“ zu melden.
+prüfen.“ zu melden. Der Hook liest den Index, nicht den Arbeitsbaum. Bis
+10.12.2026 übersprang er still Dateien mit Umlaut im Namen, umbenannte und
+zugleich geänderte Dateien und solche mit einem Byte, das kein UTF-8 ist.
 
 ### Issues und Pull Requests zählen mit
 
@@ -1259,12 +1262,15 @@ tools/gh-privat issue create --title "…" --body-file text.md
 tools/gh-privat pr create --title "…" --body "…"
 ```
 
-`gh-privat` sammelt `--title`, `--body` und `--body-file` ein, schickt sie
-durch dieselbe Prüfung und ruft `gh` nur auf, wenn nichts gefunden wurde.
+`gh-privat` schickt bei schreibenden `issue`-, `pr`- und `release`-Befehlen alle
+Argumente und die Textdatei (`-F`, auch `-F -` für stdin) durch dieselbe Prüfung
+und ruft `gh` nur auf, wenn nichts gefunden wurde. Bis 10.12.2026 kannte es nur
+`--title`, `--body` und `--body-file` mit Leerzeichen; `--body=…`, `--notes`,
+`--comment` und stdin gingen ungeprüft hinaus.
 Lesende Befehle (`pr list`, `issue view`) reicht es ungeprüft durch.
 
-Was es **nicht** kann: einen Text abfangen, der über die GitHub-Weboberfläche
-entsteht. Dort hilft nur, die Namen gar nicht erst zu tippen.
+Was es **nicht** kann: einen Text abfangen, der über die GitHub-Weboberfläche,
+den Editor von `gh` oder `gh api` entsteht. Dort hilft nur, die Namen gar nicht erst zu tippen.
 
 Nicht versioniert werden `sources.txt` (die Ordnernamen eines privaten Archivs
 verraten schon viel; Vorlage: `sources.example.txt`) und `.privacy-denylist`.
