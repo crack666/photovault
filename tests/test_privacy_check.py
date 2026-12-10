@@ -299,3 +299,60 @@ def test_stdin_ist_utf8_auch_unter_windows(monkeypatch):
     monkeypatch.setattr(privacy_check, "allowed_parts", lambda: {"quastel"})
     monkeypatch.setattr(sys, "argv", ["pv", "--text", "-"])
     assert privacy_check.main() == 1
+
+
+@pytest.mark.skipif(os.name == "nt", reason="sh-Skript, braucht eine POSIX-Shell")
+class TestGhPrivat:
+    """Jede Schreibweise, die `gh` annimmt, geht vorher durch die Pruefung.
+
+    `gh`, `git` und die Namensquelle sind Attrappen: gesucht wird das
+    Muster "private IP-Adresse", das ohne Namensliste greift.
+    """
+
+    FUND = "Kiste unter 192.168." + "7.7"
+
+    def _lauf(self, tmp_path, *args, stdin=""):
+        wurzel = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        bin_ = tmp_path / "bin"
+        bin_.mkdir()
+        skripte = {
+            "gh": f'#!/bin/sh\ncat > "{tmp_path}/gesendet"\n',
+            "git": f'#!/bin/sh\necho "{wurzel}"\n',
+        }
+        for name, text in skripte.items():
+            (bin_ / name).write_text(text, encoding="utf-8")
+            (bin_ / name).chmod(0o755)
+        venv = tmp_path / "venv" / "bin"
+        venv.mkdir(parents=True)
+        (venv / "python").write_text(
+            f'#!/bin/sh\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
+        (venv / "python").chmod(0o755)
+        # Port 9 antwortet nicht: kein Zugriff auf den echten Index.
+        umgebung = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}",
+                    "VIRTUAL_ENV": str(tmp_path / "venv"),
+                    "QDRANT_URL": "http://127.0.0.1:9", "TMPDIR": str(tmp_path)}
+        rc = subprocess.run(["sh", os.path.join(wurzel, "tools", "gh-privat"), *args],
+                            env=umgebung, input=stdin, text=True,
+                            capture_output=True).returncode
+        assert not list(tmp_path.glob("tmp.*")), "der Text bleibt in /tmp liegen"
+        gesendet = tmp_path / "gesendet"
+        return rc, gesendet.read_text(encoding="utf-8") if gesendet.exists() else None
+
+    @pytest.mark.parametrize("args", [
+        ("issue", "create", "--body", FUND),
+        ("issue", "create", f"--body={FUND}"),
+        ("issue", "create", f"-b{FUND}"),
+        ("issue", "close", "5", "--comment", FUND),
+        ("pr", "review", "5", "-c", "-b", FUND),
+        ("release", "create", "v1", "--notes", FUND),
+        ("issue", "create", "-F", "/dev/null/gibtsnicht"),
+    ])
+    def test_sperrt(self, tmp_path, args):
+        assert self._lauf(tmp_path, *args) == (1, None)
+
+    def test_stdin_wird_geprueft(self, tmp_path):
+        assert self._lauf(tmp_path, "pr", "create", "-F", "-", stdin=self.FUND) == (1, None)
+
+    def test_sauberes_stdin_kommt_bei_gh_an(self, tmp_path):
+        assert self._lauf(tmp_path, "pr", "create", "-F", "-",
+                          stdin="sauber\n") == (0, "sauber\n")

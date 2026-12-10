@@ -20,6 +20,8 @@
 
 # Shell-Skripte immer LF - auch auf Windows, sonst scheitern sie in WSL/Containern
 *.sh   text eol=lf
+# Shell-Skript ohne Endung: mit CRLF sucht WSL den Interpreter "/bin/sh\r"
+tools/gh-privat text eol=lf
 
 # Binaerdateien nie anfassen
 *.png binary

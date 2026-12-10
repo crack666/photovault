@@ -32,34 +32,65 @@ fi
 # Nur was Text veroeffentlicht. Lesende Befehle brauchen keine Pruefung.
 schreibt=0
 case "${1:-} ${2:-}" in
-    "issue create"|"issue edit"|"issue comment"|\
-    "pr create"|"pr edit"|"pr comment"|"release create") schreibt=1 ;;
+    "issue create"|"issue new"|"issue edit"|"issue comment"|"issue close"|"issue reopen"|\
+    "pr create"|"pr new"|"pr edit"|"pr comment"|"pr review"|"pr merge"|"pr close"|"pr reopen"|\
+    "release create"|"release new"|"release edit") schreibt=1 ;;
 esac
 
-if [ "$schreibt" = "1" ]; then
-    # Titel, Text und Textdatei einsammeln -- in eine Datei, einmal pruefen.
-    sammel="$(mktemp)"
-    trap 'rm -f "$sammel"' EXIT
-    naechste=""
-    for arg in "$@"; do
-        case "$naechste" in
-            wert) printf '%s\n' "$arg" >> "$sammel"; naechste="" ; continue ;;
-            datei) [ -f "$arg" ] && cat "$arg" >> "$sammel"; naechste="" ; continue ;;
-        esac
-        case "$arg" in
-            --title|-t|--body|-b) naechste=wert ;;
-            --body-file|-F) naechste=datei ;;
-        esac
-    done
+[ "$schreibt" = "1" ] || exec gh "$@"
 
-    if [ -s "$sammel" ]; then
-        if ! "$PY" -m tools.privacy_check --text "$sammel"; then
-            echo
-            echo "Nichts gesendet. Das waere oeffentlich gewesen und haette sich"
-            echo "auch durch Bearbeiten nicht mehr zuruecknehmen lassen."
-            exit 1
-        fi
+# Alle Argumente und Textdateien einsammeln -- in eine Datei, einmal pruefen.
+# Alle, nicht nur --title und --body: bis 10.12.2026 rutschten `--body=...`,
+# `-b...`, `--notes` und `--comment` ungeprueft durch.
+sammel="$(mktemp)"
+eingabe="$(mktemp)"
+trap 'rm -f "$sammel" "$eingabe"' EXIT
+stdin_gelesen=0
+
+nimm_datei() {
+    if [ "$1" = "-" ]; then
+        # Die Standardeingabe gibt es nur einmal: merken, pruefen, weiterreichen.
+        cat > "$eingabe"
+        stdin_gelesen=1
+        cat "$eingabe" >> "$sammel"
+    elif [ -f "$1" ]; then
+        cat "$1" >> "$sammel"
+    else
+        # Etwa `-F <(...)`: einmal gelesen, waere es fuer gh leer.
+        echo "Nichts gesendet: $1 ist keine Datei und laesst sich nicht pruefen."
+        exit 1
     fi
+    echo >> "$sammel"
+}
+
+datei_folgt=0
+for arg in "$@"; do
+    if [ "$datei_folgt" = "1" ]; then
+        datei_folgt=0
+        nimm_datei "$arg"
+        continue
+    fi
+    case "$arg" in
+        --body-file|--notes-file|-F) datei_folgt=1 ;;
+        --body-file=*|--notes-file=*) nimm_datei "${arg#*=}" ;;
+        -F=*) nimm_datei "${arg#-F=}" ;;
+        -F*) nimm_datei "${arg#-F}" ;;
+        # `-bText`: ohne das Kuerzel davor, sonst fehlt die Wortgrenze.
+        -[!-]?*) printf '%s\n' "${arg#-?}" >> "$sammel" ;;
+        *) printf '%s\n' "$arg" >> "$sammel" ;;
+    esac
+done
+
+if ! "$PY" -m tools.privacy_check --text "$sammel"; then
+    echo
+    echo "Nichts gesendet. Das waere oeffentlich gewesen und haette sich"
+    echo "auch durch Bearbeiten nicht mehr zuruecknehmen lassen."
+    exit 1
 fi
 
-exec gh "$@"
+# Kein `exec`: sonst liefe der trap nicht, und der Text bliebe in /tmp liegen.
+if [ "$stdin_gelesen" = "1" ]; then
+    gh "$@" < "$eingabe"
+else
+    gh "$@"
+fi
