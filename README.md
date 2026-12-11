@@ -317,7 +317,7 @@ außen kommt ohne Portproxy nichts in die WSL-VM hinein.
 | Seite lädt nicht | `docker compose logs api` zeigt, woran es liegt |
 | NAS erscheint nicht in der Ordnerliste | `docker compose logs api` — meist Benutzer/Passwort; `data/nas-volumes.yml` enthält die Definition |
 | Ein zweiter Lauf fängt „von vorn" an | Er überspringt, was im Index ist, und sagt es. Wirklich von vorn heißt es nur, wenn der Ordner umbenannt wurde (Compose-Projekt) oder der Mount-Pfad ein anderer ist |
-| Von vorn anfangen | `docker compose down -v` löscht den Index. Die Fotos bleiben unberührt. |
+| Von vorn anfangen | `docker compose down -v` löscht den Index, und mit ihm die anderen Volumes des Verbunds: Vorschaubilder und geladene Modelle (Ollama 5 bis 20 GB, kommen beim nächsten Start neu). Die Fotos bleiben unberührt. |
 
 
 ## Und dann?
@@ -654,6 +654,11 @@ EXIF-Datum, benannte Serie). Warm heißt „hier liegt noch Arbeit".
 Fotos, die es doppelt gibt, weil das eigene Bild per WhatsApp zurückkam. Der
 Schalter *Stapel falten* zeigt 14 714 statt 17 370. Obenauf liegt das Bild mit
 dem meisten Kontext: bestätigte Person vor Beschreibung vor eigener Aufnahme.
+Die Zahlen stammen von der CLIP-Karte des ersten Ingests. Seit die Karte auf
+SigLIP 2 rechnet (25.11.2026), gilt dort die Schwelle 0,96
+(`tools/atlas_build.py:DUP_THRESHOLDS`), an 19 564 Punkten 5 386 Fotos in
+2 096 Stapeln ([docs/performance.md](docs/performance.md), § Stapel-Schwelle);
+bis 11.12.2026 stand hier nur 0,95.
 
 **Zwei Ebenen: Fotos oder Gelegenheiten.** 17 370 Einzelbilder sind nicht
 stöberbar. Der Umschalter *Serien* zeigt stattdessen eine Kachel je Ereignis —
