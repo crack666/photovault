@@ -218,26 +218,47 @@ zweiten Stack hoch. `start.bat setup` erzwingt den Assistenten.
 ```bash
 git clone https://github.com/crack666/photovault.git
 cd photovault
-cp .env.example .env        # PHOTO_DIR auf dein Fotoverzeichnis setzen
+cp .env.example .env        # Ports; COMPOSE_PROFILES=ollama startet das Ollama aus dem Bündel
+```
+
+Die Fotos kommen über eine `docker-compose.override.yml` in den Container, die
+sonst das Startskript schreibt. Von Hand genügt:
+
+```yaml
+services:
+  api:
+    volumes:
+      - /pfad/zu/den/fotos:/host/fotos    # mit :ro nur lesend, dann ohne Papierkorb und EXIF-Reparatur
+```
+
+```bash
 docker compose up -d
 ```
 
 Oberfläche: **http://localhost:8000**
 
 Dann festlegen, was überhaupt indiziert wird — ein Archiv enthält selten nur
-Alben:
+Alben. Entweder im Browser unter `/setup`, oder von Hand in `data/sources.txt`
+(der Ordner `data/` ist im Container `/app/data`), mit den Pfaden, wie der
+Container sie sieht:
 
 ```bash
-cp sources.example.txt sources.txt   # Verzeichnisse eintragen
-docker compose exec api python -m ingest.pipeline --sources-file sources.txt --dry-run
+cp sources.example.txt data/sources.txt   # Verzeichnisse eintragen: /host/fotos/…
+docker compose exec api python -m ingest.pipeline --sources-file data/sources.txt --dry-run
 ```
 
 Der Trockenlauf zeigt vor dem Schreiben, was aufgenommen würde — aufgeschlüsselt
 bis auf Unterordner. Passt es, ohne `--dry-run` wiederholen:
 
 ```bash
-docker compose exec api python -m ingest.pipeline --sources-file sources.txt --skip-caption
+docker compose exec api python -m ingest.pipeline --sources-file data/sources.txt --skip-caption
 ```
+
+*Nachgemessen 11.12.2026 an `docker-compose.yml`, `.dockerignore` und
+`.env.example`: hier stand „`PHOTO_DIR` auf dein Fotoverzeichnis setzen“ und
+`--sources-file sources.txt`. Die Variable liest die Compose seit dem
+Setup-Wizard (#18) nicht mehr, und eine `sources.txt` neben der
+`docker-compose.yml` sieht der Container nicht.*
 
 Auf getesteter Hardware (RTX 5090, NAS über SMB) sind das **26 Fotos pro
 Sekunde** — 50 000 Bilder in gut einer halben Stunde. `--skip-caption` lässt
