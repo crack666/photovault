@@ -218,26 +218,47 @@ zweiten Stack hoch. `start.bat setup` erzwingt den Assistenten.
 ```bash
 git clone https://github.com/crack666/photovault.git
 cd photovault
-cp .env.example .env        # PHOTO_DIR auf dein Fotoverzeichnis setzen
+cp .env.example .env        # Ports; COMPOSE_PROFILES=ollama startet das Ollama aus dem Bündel
+```
+
+Die Fotos kommen über eine `docker-compose.override.yml` in den Container, die
+sonst das Startskript schreibt. Von Hand genügt:
+
+```yaml
+services:
+  api:
+    volumes:
+      - /pfad/zu/den/fotos:/host/fotos    # mit :ro nur lesend, dann ohne Papierkorb und EXIF-Reparatur
+```
+
+```bash
 docker compose up -d
 ```
 
 Oberfläche: **http://localhost:8000**
 
 Dann festlegen, was überhaupt indiziert wird — ein Archiv enthält selten nur
-Alben:
+Alben. Entweder im Browser unter `/setup`, oder von Hand in `data/sources.txt`
+(der Ordner `data/` ist im Container `/app/data`), mit den Pfaden, wie der
+Container sie sieht:
 
 ```bash
-cp sources.example.txt sources.txt   # Verzeichnisse eintragen
-docker compose exec api python -m ingest.pipeline --sources-file sources.txt --dry-run
+cp sources.example.txt data/sources.txt   # Verzeichnisse eintragen: /host/fotos/…
+docker compose exec api python -m ingest.pipeline --sources-file data/sources.txt --dry-run
 ```
 
 Der Trockenlauf zeigt vor dem Schreiben, was aufgenommen würde — aufgeschlüsselt
 bis auf Unterordner. Passt es, ohne `--dry-run` wiederholen:
 
 ```bash
-docker compose exec api python -m ingest.pipeline --sources-file sources.txt --skip-caption
+docker compose exec api python -m ingest.pipeline --sources-file data/sources.txt --skip-caption
 ```
+
+*Nachgemessen 11.12.2026 an `docker-compose.yml`, `.dockerignore` und
+`.env.example`: hier stand „`PHOTO_DIR` auf dein Fotoverzeichnis setzen“ und
+`--sources-file sources.txt`. Die Variable liest die Compose seit dem
+Setup-Wizard (#18) nicht mehr, und eine `sources.txt` neben der
+`docker-compose.yml` sieht der Container nicht.*
 
 Auf getesteter Hardware (RTX 5090, NAS über SMB) sind das **26 Fotos pro
 Sekunde** — 50 000 Bilder in gut einer halben Stunde. `--skip-caption` lässt
@@ -296,7 +317,7 @@ außen kommt ohne Portproxy nichts in die WSL-VM hinein.
 | Seite lädt nicht | `docker compose logs api` zeigt, woran es liegt |
 | NAS erscheint nicht in der Ordnerliste | `docker compose logs api` — meist Benutzer/Passwort; `data/nas-volumes.yml` enthält die Definition |
 | Ein zweiter Lauf fängt „von vorn" an | Er überspringt, was im Index ist, und sagt es. Wirklich von vorn heißt es nur, wenn der Ordner umbenannt wurde (Compose-Projekt) oder der Mount-Pfad ein anderer ist |
-| Von vorn anfangen | `docker compose down -v` löscht den Index. Die Fotos bleiben unberührt. |
+| Von vorn anfangen | `docker compose down -v` löscht den Index, und mit ihm die anderen Volumes des Verbunds: Vorschaubilder und geladene Modelle (Ollama 5 bis 20 GB, kommen beim nächsten Start neu). Die Fotos bleiben unberührt. |
 
 
 ## Und dann?
@@ -633,6 +654,11 @@ EXIF-Datum, benannte Serie). Warm heißt „hier liegt noch Arbeit".
 Fotos, die es doppelt gibt, weil das eigene Bild per WhatsApp zurückkam. Der
 Schalter *Stapel falten* zeigt 14 714 statt 17 370. Obenauf liegt das Bild mit
 dem meisten Kontext: bestätigte Person vor Beschreibung vor eigener Aufnahme.
+Die Zahlen stammen von der CLIP-Karte des ersten Ingests. Seit die Karte auf
+SigLIP 2 rechnet (25.11.2026), gilt dort die Schwelle 0,96
+(`tools/atlas_build.py:DUP_THRESHOLDS`), an 19 564 Punkten 5 386 Fotos in
+2 096 Stapeln ([docs/performance.md](docs/performance.md), § Stapel-Schwelle);
+bis 11.12.2026 stand hier nur 0,95.
 
 **Zwei Ebenen: Fotos oder Gelegenheiten.** 17 370 Einzelbilder sind nicht
 stöberbar. Der Umschalter *Serien* zeigt stattdessen eine Kachel je Ereignis —
