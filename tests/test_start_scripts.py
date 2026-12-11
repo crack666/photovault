@@ -145,3 +145,31 @@ def _to_windows(p: Path) -> str:
         except Exception:
             return s
     return s
+
+
+def _erste_env(skript: str, muster: str) -> dict[str, str]:
+    """Die Zeilen KEY=wert, die ein Startskript beim ersten Start in die .env schreibt."""
+    import re
+
+    text = (ROOT / skript).read_text(encoding="utf-8")
+    return dict(re.findall(muster, text, flags=re.M))
+
+
+def test_env_example_ist_die_env_der_startskripte():
+    # Die Vorlage sagt von sich, sie zeige, was die Startskripte eintragen. Vom
+    # 19.09. bis 11.12.2026 tat sie das nicht: sie nagelte OLLAMA_URL auf den
+    # Host fest (der Wizard konnte die Adresse dann nicht aendern), waehrend die
+    # Skripte laengst das Ollama aus dem Buendel einschalteten. Niemand merkt
+    # das, solange alle ueber start.bat kommen.
+    sh = _erste_env("start.sh", r'^\s+echo "([A-Z_]+)=([^"]*)"$')
+    ps = _erste_env("start.ps1", r'^\s+"([A-Z_]+)=([^"]*)",?$')
+    vorlage = {}
+    for zeile in (ROOT / ".env.example").read_text(encoding="utf-8").splitlines():
+        if zeile and not zeile.startswith("#"):
+            key, _, wert = zeile.partition("=")
+            vorlage[key] = wert
+    assert sh.keys() == ps.keys() == vorlage.keys()
+    # Ports waehlen die Skripte frei ($api, $qd, $ol); alles andere ist fest.
+    fest = {k: v for k, v in sh.items() if not v.startswith("$")}
+    assert fest == {k: vorlage[k] for k in fest} == {k: ps[k] for k in fest}
+    assert "COMPOSE_PROFILES" in fest
