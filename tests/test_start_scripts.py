@@ -173,3 +173,17 @@ def test_env_example_ist_die_env_der_startskripte():
     fest = {k: v for k, v in sh.items() if not v.startswith("$")}
     assert fest == {k: vorlage[k] for k in fest} == {k: ps[k] for k in fest}
     assert "COMPOSE_PROFILES" in fest
+    # Die Ports der Vorlage sind die, bei denen die Skripte zu suchen anfangen.
+    # Sonst passt `cp .env.example .env` nicht zu Compose-Vorgaben und README.
+    import re
+
+    sh_text = (ROOT / "start.sh").read_text(encoding="utf-8")
+    ps_text = (ROOT / "start.ps1").read_text(encoding="utf-8")
+    for key, wert in sh.items():
+        if not wert.startswith("$"):
+            continue
+        var = wert[1:]
+        sh_start = re.search(rf'\b{var}="\$\(free_port (\d+)\)"', sh_text)
+        ps_start = re.search(rf"\${var} = Get-FreePort (\d+)", ps_text)
+        assert sh_start and ps_start, key
+        assert vorlage[key] == sh_start.group(1) == ps_start.group(1), key
