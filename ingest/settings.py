@@ -190,14 +190,23 @@ def _env_pool() -> bool:
 
 
 def pool_url() -> str:
-    """OpenAI-kompatible Basis-URL (LiteLLM oder Cloud), sonst leer."""
+    """OpenAI-kompatible Basis-URL (LiteLLM oder Cloud) ohne ``/v1``, sonst leer.
+
+    Die Aufrufer haengen ``/v1/...`` selbst an. Anbieter nennen ihre Adresse
+    aber mit ``/v1`` (so auch die Vorlagen im Wizard); bis 20.12.2026 ging die
+    Anfrage dann an ``/v1/v1/models``.
+    """
     env = _env("LITELLM_URL") or _env("PHOTOVAULT_EMBED_URL")
     if env:
-        return env.rstrip("/")
+        return _without_v1(env)
     llm = load().get("llm") or {}
     if llm.get("mode") == "openai":
-        return str(llm.get("url") or "").rstrip("/")
+        return _without_v1(str(llm.get("url") or ""))
     return ""
+
+
+def _without_v1(url: str) -> str:
+    return url.rstrip("/").removesuffix("/v1").rstrip("/")
 
 
 def pool_key() -> str:

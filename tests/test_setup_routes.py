@@ -85,7 +85,36 @@ class TestModellwahl:
         assert out["llm"]["has_key"] is True
         assert "geheim" not in json.dumps(out)
         assert settings.pool_key() == "TESTSCHLUESSEL-9876"
-        assert settings.pool_url() == "https://api.example.com/v1"
+        assert settings.pool_url() == "https://api.example.com"
+
+    def test_anbieter_wird_mit_genau_einem_v1_gefragt(self, monkeypatch):
+        """Die Vorlagen im Wizard enden auf /v1; gefragt wurde /v1/v1/models."""
+        import io
+
+        gefragt = []
+        monkeypatch.setattr(su.urllib.request, "urlopen", lambda req, timeout=0:
+                            gefragt.append(req.full_url) or io.BytesIO(b'{"data":[{"id":"m"}]}'))
+        for url in ("https://api.example.com/v1", "https://api.example.com"):
+            su.save_llm(su.LlmRequest(mode="openai", url=url))
+            assert su.llm_models()["reachable"] is True
+        assert gefragt == ["https://api.example.com/v1/models"] * 2
+
+    def test_modellwahl_laesst_die_adresse_des_eigenen_ollama_stehen(self):
+        eigenes = "http://host.docker.internal:11434"
+        su.save_llm(su.LlmRequest(mode="ollama", url=eigenes))
+        su.save_llm(su.LlmRequest(mode="ollama", caption_model="gemma4:12b"))
+        assert su.cap.ollama_url() == eigenes
+        # Ein Moduswechsel nimmt sie nicht mit, ein leeres Feld loescht sie.
+        with pytest.raises(HTTPException):
+            su.save_llm(su.LlmRequest(mode="openai"))
+        su.save_llm(su.LlmRequest(mode="ollama", url=""))
+        assert settings.wizard_ollama_url() == ""
+
+    def test_ollama_liste_auch_solange_ein_anbieter_gilt(self, monkeypatch):
+        su.save_llm(su.LlmRequest(mode="openai", url="https://api.example.com/v1"))
+        monkeypatch.setattr(su, "ollama_tags", lambda timeout=5: [{"name": "gemma4:12b", "size": 0}])
+        d = su.llm_models(ask="ollama")
+        assert [m["name"] for m in d["models"]] == ["gemma4:12b"] and "11434" in d["url"]
 
     def test_schluessel_bleibt_wenn_er_nicht_mitgeschickt_wird(self, monkeypatch):
         monkeypatch.setattr(su.cap, "forget", lambda: None)

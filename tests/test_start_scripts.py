@@ -41,10 +41,12 @@ class TestStartSh:
         media = tmp_path / "media"
         (home / "x" / "Bilder").mkdir(parents=True)
         (media / "usb").mkdir(parents=True)
+        (home / "x" / "Alt$neu").mkdir()
         src = tmp_path / "sources.txt"
         src.write_text("\n".join([
             "# Kopf",
             f"/host{home}/x/Bilder      # 12 Bilder",
+            f"/host{home}/x/Alt$neu",           # Compose liest $neu als Variable
             f"-/host{home}/x/Bilder/Screens",   # Ausschluss: kein Schreibrecht noetig
             f"#/host{media}/usb",               # stillgelegt
             f"/host{home}/x/gibtsnicht",        # existiert nicht
@@ -56,7 +58,9 @@ class TestStartSh:
         assert yaml.count("read_only: true") == 2
         assert f'source: "{home}"' in yaml and f"target: /host{home}\n" in yaml
         rw = [l.strip() for l in yaml.splitlines() if l.strip().startswith("source:")]
-        assert rw == [f'source: "{home}"', f'source: "{media}"', f'source: "{home}/x/Bilder"']
+        assert rw == [f'source: "{home}"', f'source: "{media}"', f'source: "{home}/x/Bilder"',
+                      f'source: "{home}/x/Alt$$neu"']
+        assert f"target: /host{home}/x/Alt$$neu\n" in yaml
         assert "nvidia" not in yaml
 
     def test_gpu_reservierung_nur_auf_wunsch_und_dann_fuer_beide(self, tmp_path):
@@ -89,6 +93,7 @@ class TestStartPs1:
         src = tmp_path / "sources.txt"
         src.write_text("\n".join([
             "/host/d/Fotos/Alben   # 4812 Bilder",
+            "/host/d/Alt$neu",
             "-/host/d/Fotos/Alben/Screenshots",
             "#/host/c/still",
             "/host/c/Users/x/Bilder M\u00fcller",
@@ -102,6 +107,7 @@ class TestStartPs1:
         assert 'source: "C:/"' in yaml and "target: /host/c\n" in yaml
         assert 'source: "D:/Fotos/Alben"' in yaml and "target: /host/d/Fotos/Alben" in yaml
         assert 'source: "C:/Users/x/Bilder M\u00fcller"' in yaml
+        assert 'source: "D:/Alt$$neu"' in yaml and "target: /host/d/Alt$$neu" in yaml
         assert "Screenshots" not in yaml and "still" not in yaml and "E:/" not in yaml
         assert "nvidia" not in yaml
 
@@ -132,6 +138,31 @@ unset QDRANT_IMAGE; qdrant_sichern; echo "QI=$QDRANT_IMAGE"
     out = subprocess.run([_bash(), "-c", skript], capture_output=True, text=True,
                          check=True, cwd=str(ROOT))
     assert out.stdout.split() == erwartet
+
+
+@pytest.mark.skipif(not _bash(), reason="bash fehlt")
+@pytest.mark.parametrize("docker_exit, schalter, erwartet", [
+    ("0", "1", "24576"),
+    ("1", "1", "0"),      # Karte da, aber Docker sieht sie nicht
+    ("0", "0", "0"),      # PHOTOVAULT_GPU=0
+])
+def test_wizard_bekommt_nur_speicher_den_docker_nutzen_kann(tmp_path, docker_exit, schalter, erwartet):
+    env = tmp_path / "env"
+    env.write_text(f"PHOTOVAULT_GPU={schalter}\nGPU_VRAM_MB=7\n", encoding="utf-8")
+    skript = f"""
+say() {{ :; }}; warn() {{ :; }}; uname() {{ echo Linux; }}
+vram_mb() {{ echo 24576; }}; driver_major() {{ echo 590; }}
+docker() {{ echo "GPU 0: x"; return {docker_exit}; }}
+ENV_FILE="{env}"; MIN_DRIVER=580
+eval "$(tr -d '\r' < start.sh | sed -n '/^set_env() {{/,/^if \\[ "$api_gpu"/p' | sed '$d')"
+"""
+    subprocess.run([_bash(), "-c", skript], capture_output=True, text=True, check=True, cwd=str(ROOT))
+    assert f"GPU_VRAM_MB={erwartet}\n" in env.read_text(encoding="utf-8")
+
+
+def test_start_ps1_traegt_den_speicher_erst_nach_der_docker_probe_ein():
+    text = (ROOT / "start.ps1").read_text(encoding="utf-8")
+    assert text.index("-not (Test-DockerGpu)") < text.index('Set-EnvValue "GPU_VRAM_MB"')
 
 
 def _to_windows(p: Path) -> str:

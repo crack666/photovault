@@ -199,8 +199,9 @@ function New-OverrideText([string[]]$DriveLetters, $Chosen, [bool]$Gpu = $false,
     foreach ($c in @($Chosen)) {
         if (-not $c) { continue }
         [void]$sb.AppendLine("      - type: bind")
-        [void]$sb.AppendLine("        source: `"$($c.Host)`"")
-        [void]$sb.AppendLine("        target: $($c.Target)")
+        # `$` ist in Compose-Dateien eine Variable; `$$` meint das Zeichen.
+        [void]$sb.AppendLine("        source: `"$($c.Host.Replace('$', '$$'))`"")
+        [void]$sb.AppendLine("        target: $($c.Target.Replace('$', '$$'))")
     }
     return $sb.ToString()
 }
@@ -363,7 +364,6 @@ if (-not (Test-Path -LiteralPath $EnvFile)) {
     $envMap = Read-EnvFile
 }
 $vram = Get-VramMb
-Set-EnvValue "GPU_VRAM_MB" $vram
 # Die Karte benutzen, wenn eine da ist und der Treiber CUDA 13 kann -- es sei
 # denn, die .env sagt nein. Ollama bekommt sie in jedem Fall, das eigene
 # Image nur mit passendem Treiber.
@@ -371,6 +371,9 @@ $driver = Get-DriverMajor
 $wantGpu = ($vram -gt 0) -and ($envMap["PHOTOVAULT_GPU"] -ne "0")
 # Die Karte muss auch in Docker ankommen -- gemessen, nicht angenommen.
 if ($wantGpu -and -not (Test-DockerGpu)) { $wantGpu = $false; $vram = 0 }
+# Erst jetzt eintragen: der Wizard empfiehlt danach das Modell. Ohne nutzbare
+# Karte muss dort 0 stehen, sonst raet er zum 27B-Modell auf dem Prozessor.
+Set-EnvValue "GPU_VRAM_MB" $(if ($wantGpu) { $vram } else { 0 })
 $useGpu = $wantGpu -and ($driver -ge $MinDriver)
 if ($useGpu) {
     Set-EnvValue "PHOTOVAULT_IMAGE_TAG" "cuda"

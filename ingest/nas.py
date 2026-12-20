@@ -150,6 +150,21 @@ def chosen_subpaths(share: dict[str, Any], sources_file: str) -> list[str]:
     return out
 
 
+def _compose(text: str) -> str:
+    """Fuer einen Wert in der Compose-Datei: ``$`` ist dort eine Variable."""
+    return text.replace("$", "$$")
+
+
+def _quoted(text: str) -> str:
+    """In doppelten Anfuehrungszeichen: YAML liest darin ``\\`` und ``"`` als Steuerzeichen.
+
+    Ohne das kam ein Passwort mit ``$`` verstuemmelt an, und eines mit ``"``
+    (oder ein Benutzer ``DOMAENE\\name``) machte die Datei ungueltig -- dann
+    startet der ganze Verbund nicht mehr.
+    """
+    return '"' + _compose(text).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 def fragment_text(share_list: list[dict[str, Any]], sources_file: str) -> str:
     """Eine eigene Compose-Datei: Volumes und ihre Mounts in `api`.
 
@@ -177,8 +192,8 @@ def fragment_text(share_list: list[dict[str, Any]], sources_file: str) -> str:
             "    driver: local",
             "    driver_opts:",
             "      type: cifs",
-            f"      device: \"{unc}\"",
-            f"      o: \"{ro_opts}\"",
+            f"      device: {_quoted(unc)}",
+            f"      o: {_quoted(ro_opts)}",
         ]
         mounts += [
             "      - type: volume",
@@ -193,13 +208,13 @@ def fragment_text(share_list: list[dict[str, Any]], sources_file: str) -> str:
                 "    driver: local",
                 "    driver_opts:",
                 "      type: cifs",
-                f"      device: \"{device}\"",
-                f"      o: \"{base_opts}\"",
+                f"      device: {_quoted(device)}",
+                f"      o: {_quoted(base_opts)}",
             ]
             mounts += [
                 "      - type: volume",
                 f"        source: {rw_name}",
-                f"        target: {mount_point(share['name'])}/{rel}",
+                f"        target: {mount_point(share['name'])}/{_compose(rel)}",
             ]
     return "\n".join(lines + ["services:", "  api:", "    volumes:"] + mounts
                      + ["volumes:"] + vols + [""])

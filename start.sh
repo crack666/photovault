@@ -136,8 +136,9 @@ emit_override() {
         [ "$inside" = "1" ] || continue
         [ -d "$p" ] || continue
         echo "      - type: bind"
-        echo "        source: \"$p\""
-        echo "        target: /host$p"
+        # `$` ist in Compose-Dateien eine Variable; `$$` meint das Zeichen.
+        echo "        source: \"${p//\$/\$\$}\""
+        echo "        target: /host${p//\$/\$\$}"
     done < <(chosen_paths "$sources")
 }
 
@@ -233,7 +234,6 @@ set_env() {  # set_env KEY WERT -- Zeile ersetzen oder anhaengen
     fi
 }
 vram="$(vram_mb)"
-set_env GPU_VRAM_MB "$vram"
 # Die Karte benutzen, wenn eine da ist -- es sei denn, die .env sagt nein.
 # Unter macOS reicht Docker Desktop keine GPU durch; dort bleibt es beim Prozessor.
 docker_sees_gpu() {
@@ -258,6 +258,9 @@ if [ "$vram" -gt 0 ] && [ "$(uname -s)" = "Linux" ] && ! grep -q '^PHOTOVAULT_GP
         vram=0
     fi
 fi
+# Erst jetzt eintragen: der Wizard empfiehlt danach das Modell. Ohne nutzbare
+# Karte muss dort 0 stehen, sonst raet er zum 27B-Modell auf dem Prozessor.
+if [ "$gpu" = "1" ]; then set_env GPU_VRAM_MB "$vram"; else set_env GPU_VRAM_MB 0; fi
 if [ "$api_gpu" = "1" ]; then
     set_env PHOTOVAULT_IMAGE_TAG cuda
     set_env TORCH_INDEX "https://download.pytorch.org/whl/cu130"

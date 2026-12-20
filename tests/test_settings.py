@@ -65,7 +65,7 @@ class TestVorrang:
     def test_cloud_modus_liefert_adresse_und_schluessel(self):
         settings.save({"llm": {"mode": "openai", "url": "https://api.example.com/v1/",
                                "key": "schluessel-1234abcd", "caption_model": "vision-x"}})
-        assert settings.pool_url() == "https://api.example.com/v1"
+        assert settings.pool_url() == "https://api.example.com"   # /v1 haengen die Aufrufer an
         assert settings.pool_key() == "schluessel-1234abcd"
         assert settings.caption_model() == "vision-x"
 

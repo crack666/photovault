@@ -62,6 +62,20 @@ class TestFragment:
         name = lambda t: next(l for l in t.splitlines() if l.startswith("  nas_ro_"))
         assert name(a) != name(b)   # Docker behielte sonst das alte Passwort im Volume
 
+    def test_sonderzeichen_kommen_unveraendert_bei_compose_an(self, tmp_path):
+        """`$` ersetzt Compose, `\\` und `"` liest YAML -- beides war unmaskiert."""
+        yaml = pytest.importorskip("yaml")
+        pw, user = 'a$b"c\\d$$', "DOM\\udo"
+        share = {"name": "n", "unc": "//nas/backup$", "user": user, "password": pw}
+        src = self._quellen(tmp_path, ["/host/nas/n/Alt$neu"])
+        d = yaml.safe_load(nas.fragment_text([share], src))
+        ro, rw = d["volumes"].values()
+        roh = lambda s: s.replace("$$", "$")     # was Compose daraus macht
+        assert f"username={user},password={pw}," in roh(ro["driver_opts"]["o"])
+        assert ro["driver_opts"]["o"].count("$") == 2 * pw.count("$")
+        assert roh(rw["driver_opts"]["device"]) == "//nas/backup$/Alt$neu"
+        assert d["services"]["api"]["volumes"][1]["target"] == "/host/nas/n/Alt$$neu"
+
     def test_ohne_freigaben_eine_leere_aber_gueltige_datei(self, tmp_path):
         text = nas.fragment_text([], self._quellen(tmp_path, []))
         assert "services: {}" in text and "cifs" not in text

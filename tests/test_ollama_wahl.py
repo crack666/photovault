@@ -186,7 +186,7 @@ def test_wizard_anbieter_und_aus_bleiben_auf_dem_litellm_weg(monkeypatch):
     _wizard_waehlt(mode="openai", url="https://api.example.test/v1",
                    caption_model="vision-x", embed_model="embed-x")
     assert oc.llm_mode() == "litellm"
-    assert oc.litellm_url() == "https://api.example.test/v1"
+    assert oc.litellm_url() == "https://api.example.test"
     assert oc.caption_model() == "vision-x"
 
     _wizard_waehlt(mode="off", caption_model="gemma4:12b")

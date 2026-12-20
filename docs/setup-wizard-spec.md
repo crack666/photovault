@@ -172,6 +172,14 @@ eingetragenen Adresse, `off` schaltet beide Modelle ab. Die Vorgabe für
 `mode` ist leer („noch nicht gewählt“) — dann gilt LiteLLM, wie ohne Wizard.
 `PHOTOVAULT_LLM` oder `LITELLM_URL` in der Umgebung schlagen die Wahl.
 
+Nachtrag 20.12.2026: Die Adresse eines Anbieters darf mit oder ohne `/v1`
+eingetragen werden, `pool_url()` liefert sie ohne (die Aufrufer hängen
+`/v1/…` an; vorher ging es mit den Vorlagen OpenAI und Mistral an `/v1/v1/…`).
+`POST /api/setup/llm` ohne `url` lässt die Adresse stehen, solange der Modus
+gleich bleibt. `GPU_VRAM_MB` steht nur über 0, wenn Docker die Karte auch
+nutzen kann; vorher stand dort der Speicher der Karte, sobald `nvidia-smi`
+eine nannte.
+
 ### E6 — Fertiges Image statt Bau auf fremder Maschine
 
 GitHub Action → `ghcr.io/crack666/photovault:<tag>`; Compose auf `image:`,
