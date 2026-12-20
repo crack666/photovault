@@ -719,7 +719,7 @@ const HOST_OLLAMA = "http://host.docker.internal:11434";
 
 function prefillOllamaUrl() {
   const llm = S.state.llm;
-  if (!$("ol-url").value) $("ol-url").value = llm.url || llm.url_in_use || "";
+  if (!$("ol-url").value) $("ol-url").value = llm.ollama_url || "";
   const bundled = /\/\/ollama:/.test($("ol-url").value);
   $("ol-url-hint").textContent = bundled
     ? "Das ist das Ollama, das PhotoVault mitbringt. Ein eigenes? Adresse ändern und verbinden."
@@ -752,7 +752,7 @@ async function checkOllama() {
   $("ollama-ok").hidden = true;
   setMsg("msg-3", "prüft, ob Ollama läuft …");
   let d;
-  try { d = await api("/api/setup/llm/models"); } catch (e) { setMsg("msg-3", e.message, "err"); return; }
+  try { d = await api("/api/setup/llm/models?ask=ollama"); } catch (e) { setMsg("msg-3", e.message, "err"); return; }
   setMsg("msg-3", "");
   if (!d.reachable) {
     $("ollama-missing-text").textContent = `Gesucht unter ${d.url}${d.error ? ` — ${d.error}` : ""}.`;
@@ -806,7 +806,10 @@ $("oa-url").value = PRESETS[0].url;
 
 function fillSelect(sel, names, preferred) {
   const list = [...new Set([preferred, ...names].filter(Boolean))];
-  sel.innerHTML = list.map((n) => `<option value="${esc(n)}">${esc(n)}${n === preferred ? " · Vorschlag" : ""}</option>`).join("")
+  // Ohne Namen eine leere Zeile zuerst: sonst ist "anderer Name" schon gewaehlt und
+  // loest kein change mehr aus -- der Name liesse sich nie eintippen.
+  sel.innerHTML = (list.length ? "" : '<option value="">bitte wählen …</option>')
+    + list.map((n) => `<option value="${esc(n)}">${esc(n)}${n === preferred ? " · Vorschlag" : ""}</option>`).join("")
     + `<option value="__other">anderer Name …</option>`;
   sel.onchange = () => {
     if (sel.value !== "__other") return;
@@ -900,6 +903,8 @@ $("btn-pull").addEventListener("click", async () => {
     await runProbe();
   } catch (e) {
     setMsg("msg-3", `Nicht geklappt: ${e.message}`, "err");
+  } finally {
+    // Auch nach Erfolg: wem die Probe zu langsam ist, der waehlt ein kleineres Modell.
     $("btn-pull").disabled = false;
   }
 });
@@ -956,6 +961,7 @@ async function runProbe() {
   $("probe-estimate").innerHTML = `Hochgerechnet auf <b>${num(t.estimate.photos)}</b> Fotos: <b>${dauer}</b>`
     + (h >= 24 ? " — das läuft im Hintergrund, auch über Nacht; PhotoVault ist derweil benutzbar."
                 : " — das läuft im Hintergrund, PhotoVault ist derweil benutzbar.");
+  $("btn-caption-now").disabled = false;
   $("btn-caption-now").hidden = false;
   $("next-3").hidden = false;
 }

@@ -129,6 +129,8 @@ def state() -> dict:
         "reachable": reachable,
         "models": models,
         "url_in_use": _pool() or cap.ollama_url(),
+        # Auch wenn gerade ein Anbieter gilt: was der Wizard bei "Ollama" vorbelegt.
+        "ollama_url": cap.ollama_url(),
     }
     llm["caption_ready"] = bool(cap.caption_model()) and cap.caption_model() in models
     llm["embed_ready"] = bool(cap.embed_model()) and cap.embed_model() in models
@@ -179,7 +181,7 @@ def _reachable_models() -> tuple[bool, list[str]]:
 
 class LlmRequest(BaseModel):
     mode: str
-    url: str = ""
+    url: Optional[str] = None      # None: Adresse unveraendert lassen (gleicher Modus)
     key: Optional[str] = None      # None: Schluessel unveraendert lassen
     caption_model: str = ""
     embed_model: str = ""
@@ -191,7 +193,13 @@ def save_llm(req: LlmRequest) -> dict:
     mode = req.mode.strip().lower()
     if mode not in settings.MODES:
         raise HTTPException(400, f"Unbekannter Modus: {req.mode}")
-    url = req.url.strip().rstrip("/")
+    if req.url is None:
+        # Die Modellwahl schickt keine Adresse mit. Als "" gelesen loeschte sie
+        # die eines eigenen Ollama, und geladen wurde ins Buendel.
+        old = settings.load()["llm"]
+        url = str(old.get("url") or "") if old.get("mode") == mode else ""
+    else:
+        url = req.url.strip().rstrip("/")
     if url and not url.startswith(("http://", "https://")):
         raise HTTPException(400, "Adresse muss mit http:// oder https:// beginnen")
     if mode == "openai" and not url:
@@ -209,10 +217,14 @@ def save_llm(req: LlmRequest) -> dict:
 
 
 @router.get("/llm/models")
-def llm_models() -> dict:
-    """Was beim Anbieter liegt -- mit Groesse, wo er sie nennt (Ollama)."""
-    mode = cap.llm_mode()
-    pool = _pool()
+def llm_models(ask: str = "") -> dict:
+    """Was beim Anbieter liegt -- mit Groesse, wo er sie nennt (Ollama).
+
+    ``ask=ollama`` fragt Ollama, auch wenn noch ein Anbieter eingetragen ist:
+    der Wizard zeigt die Liste, bevor die neue Wahl gespeichert wird.
+    """
+    mode = "ollama" if ask == "ollama" else cap.llm_mode()
+    pool = "" if ask == "ollama" else _pool()
     if pool:
         req = urllib.request.Request(f"{pool}/v1/models", headers=cap.litellm_headers())
         try:
