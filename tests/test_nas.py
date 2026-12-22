@@ -49,7 +49,7 @@ class TestFragment:
         text = nas.fragment_text([share], src)
         assert text.count("type: cifs") == 2
         assert 'device: "//nas/fotos"' in text and 'device: "//nas/fotos/Alben"' in text
-        assert "target: /host/nas/fotos\n" in text and "target: /host/nas/fotos/Alben\n" in text
+        assert "target: /host/nas/fotos\n" in text and 'target: "/host/nas/fotos/Alben"\n' in text
         ro, rw = [l for l in text.splitlines() if l.strip().startswith("o:")]
         assert ro.endswith(',ro"') and "username=kai,password=geheim" in ro
         assert not rw.endswith(',ro"')
@@ -75,6 +75,16 @@ class TestFragment:
         assert ro["driver_opts"]["o"].count("$") == 2 * pw.count("$")
         assert roh(rw["driver_opts"]["device"]) == "//nas/backup$/Alt$neu"
         assert d["services"]["api"]["volumes"][1]["target"] == "/host/nas/n/Alt$$neu"
+
+    def test_doppelpunkt_im_ordnernamen_laesst_die_datei_gueltig(self, tmp_path):
+        """Ungequotet las YAML ``Teil 1: Anfang`` als Schluessel -- dann startet
+        der ganze Verbund nicht (gemessen 22.12.2026, vorher ScannerError)."""
+        yaml = pytest.importorskip("yaml")
+        share = {"name": "n", "unc": "//nas/f", "user": "u", "password": "p"}
+        src = self._quellen(tmp_path, ["/host/nas/n/Teil 1: Anfang", "/host/nas/n/Ende:"])
+        d = yaml.safe_load(nas.fragment_text([share], src))
+        targets = [v["target"] for v in d["services"]["api"]["volumes"]]
+        assert targets == ["/host/nas/n", "/host/nas/n/Teil 1: Anfang", "/host/nas/n/Ende:"]
 
     def test_ohne_freigaben_eine_leere_aber_gueltige_datei(self, tmp_path):
         text = nas.fragment_text([], self._quellen(tmp_path, []))

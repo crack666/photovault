@@ -214,7 +214,9 @@ def fragment_text(share_list: list[dict[str, Any]], sources_file: str) -> str:
             mounts += [
                 "      - type: volume",
                 f"        source: {rw_name}",
-                f"        target: {mount_point(share['name'])}/{_compose(rel)}",
+                # In Anfuehrungszeichen: ein Ordner "Teil 1: Anfang" machte die
+                # Datei sonst ungueltig (": " ist in YAML ein Schluessel).
+                f"        target: {_quoted(mount_point(share['name']) + '/' + rel)}",
             ]
     return "\n".join(lines + ["services:", "  api:", "    volumes:"] + mounts
                      + ["volumes:"] + vols + [""])

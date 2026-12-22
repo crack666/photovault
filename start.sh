@@ -85,6 +85,18 @@ chosen_paths() {
     done < "$file"
 }
 
+# Ein Pfad als Wert in der Compose-Datei, in doppelten Anfuehrungszeichen.
+# `$` ist dort eine Variable (`$$` meint das Zeichen); `\` und `"` liest YAML
+# als Steuerzeichen. Ohne Anfuehrungszeichen machte ein Ordner "Teil 1: Anfang"
+# die Datei ungueltig (": " ist in YAML ein Schluessel).
+yaml_str() {
+    local s="$1"
+    s="${s//\\/\\\\}"
+    s="${s//\"/\\\"}"
+    s="${s//\$/\$\$}"
+    printf '"%s"' "$s"
+}
+
 # Override-Text: Wurzeln lesend, gewaehlte Ordner beschreibbar, GPU wenn gemessen.
 #   emit_override <sources-datei> <gpu 0|1> <wurzel...>
 # API_GPU=0 in der Umgebung: die Karte nur an Ollama, nicht an die API
@@ -122,8 +134,8 @@ emit_override() {
     echo "    volumes:"
     for r in "${roots[@]}"; do
         echo "      - type: bind"
-        echo "        source: \"$r\""
-        echo "        target: /host$r"
+        echo "        source: $(yaml_str "$r")"
+        echo "        target: $(yaml_str "/host$r")"
         echo "        read_only: true"
     done
     while IFS= read -r p; do
@@ -136,9 +148,8 @@ emit_override() {
         [ "$inside" = "1" ] || continue
         [ -d "$p" ] || continue
         echo "      - type: bind"
-        # `$` ist in Compose-Dateien eine Variable; `$$` meint das Zeichen.
-        echo "        source: \"${p//\$/\$\$}\""
-        echo "        target: /host${p//\$/\$\$}"
+        echo "        source: $(yaml_str "$p")"
+        echo "        target: $(yaml_str "/host$p")"
     done < <(chosen_paths "$sources")
 }
 
