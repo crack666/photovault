@@ -56,12 +56,27 @@ class TestStartSh:
         ]) + "\n", encoding="utf-8")
         yaml = self._emit(src, "0", [home, media])
         assert yaml.count("read_only: true") == 2
-        assert f'source: "{home}"' in yaml and f"target: /host{home}\n" in yaml
+        assert f'source: "{home}"' in yaml and f'target: "/host{home}"\n' in yaml
         rw = [l.strip() for l in yaml.splitlines() if l.strip().startswith("source:")]
         assert rw == [f'source: "{home}"', f'source: "{media}"', f'source: "{home}/x/Bilder"',
                       f'source: "{home}/x/Alt$$neu"']
-        assert f"target: /host{home}/x/Alt$$neu\n" in yaml
+        assert f'target: "/host{home}/x/Alt$$neu"\n' in yaml
         assert "nvidia" not in yaml
+
+    def test_doppelpunkt_und_anfuehrungszeichen_im_pfad_bleiben_gueltiges_yaml(self, tmp_path):
+        """Ungequotet las YAML ``Teil 1: Anfang`` als Schluessel, und ein ``"``
+        im Pfad beendete den Wert -- beides legte den ganzen Verbund lahm."""
+        yaml_mod = pytest.importorskip("yaml")
+        home = tmp_path / "home"
+        namen = ["Teil 1: Anfang", 'Zitat "x"', "Rueck\\strich"]
+        for n in namen:
+            (home / n).mkdir(parents=True)
+        src = tmp_path / "sources.txt"
+        src.write_text("".join(f"/host{home}/{n}\n" for n in namen), encoding="utf-8")
+        d = yaml_mod.safe_load(self._emit(src, "0", [home]))
+        vols = d["services"]["api"]["volumes"]
+        assert [v["source"] for v in vols] == [str(home)] + [f"{home}/{n}" for n in namen]
+        assert [v["target"] for v in vols] == [f"/host{v['source']}" for v in vols]
 
     def test_gpu_reservierung_nur_auf_wunsch_und_dann_fuer_beide(self, tmp_path):
         """Ollama fuer die Beschreibungen, die API fuer Gesichter und CLIP --
