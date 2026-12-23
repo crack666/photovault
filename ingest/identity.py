@@ -95,6 +95,21 @@ def content_hash(file_path: str, chunk: int = 1 << 20) -> str | None:
     return h.hexdigest()
 
 
+def remember_file_hash(client, point_id, file_path: str, collection: str = "photos") -> None:
+    """Nach jedem Schreiben ins EXIF: den Hash der geaenderten Datei merken.
+
+    Eigenes Feld `file_sha256`, nicht `content_sha256`: das bleibt der
+    Schluessel der Vorschaubilder, und die Pixel haben sich nicht geaendert.
+    Ohne diesen Schritt fand `relocate.recognize_moved` keine Datei wieder, in
+    die PhotoVault eine Beschreibung geschrieben hatte -- ein Umzug im Explorer
+    machte daraus ein neues Foto ohne Namen.
+    """
+    h = content_hash(file_path)
+    if h:
+        client.set_payload(collection_name=collection, payload={"file_sha256": h},
+                           points=[point_id], wait=True)
+
+
 def uid_of(payload: dict) -> str:
     """Die Kennung aus einem Payload -- neues Feld zuerst, altes als Rueckfall.
 

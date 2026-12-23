@@ -118,7 +118,8 @@ class TestWriter:
         w = QdrantWriter.on(c)
         w.upsert_faces = lambda record: None
         w.upsert(self._record("siglip2"))
-        (col1, p1), (col2, p2) = c.upserts
+        # Der Foto-Punkt zuletzt: er ist das Fertig-Zeichen fuer `--resume`.
+        (col2, p2), (col1, p1) = c.upserts
         assert col1 == "photos" and "clip" not in (p1[0].vector or {})
         assert col2 == "photos_siglip2"
         assert p2[0].vector == {"siglip2": [0.1] * 4}

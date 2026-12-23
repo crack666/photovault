@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import timezone
+from datetime import date, timezone
 from pathlib import Path
 
 from ingest.localtime import local_day, parse_utc
@@ -27,8 +27,11 @@ class Normalizer:
 
         hint = getattr(record, "date_hint", None)
         hint_source = getattr(record, "date_hint_source", None)
+        # Ziffern im Namen sind nicht immer ein Tag: `IMG-20181399-WA0001`,
+        # `scan_2015-30-12`. So ein Hinweis zaehlt wie keiner.
+        hint = _valid_day(_as_iso_date(str(hint))) if hint else None
         if hint and not record.date:
-            record.date = _as_iso_date(hint)
+            record.date = hint
             record.date_source = hint_source or "folder"
             record.date_confidence = 0.9 if hint_source == "folder_json" else 0.75
             return
@@ -39,8 +42,9 @@ class Normalizer:
         folder_name = record.folder_name or ""
         file_path = record.file_path or ""
         full = RE_FULL_DATE.search(file_path.replace("\\", "/").rsplit("/", 1)[-1])
-        if full:
-            record.date = f"{full.group(1)}-{full.group(2)}-{full.group(3)}"
+        day = _valid_day("-".join(full.groups())) if full else None
+        if day:
+            record.date = day
             record.date_source = "filename"
             record.date_confidence = 0.7
             return
@@ -159,6 +163,13 @@ class Normalizer:
             record.taken_at = f"{stamp}Z"
             return
         record.taken_at = f"{record.date}T00:00:00Z"
+
+
+def _valid_day(day: str) -> str | None:
+    try:
+        return date.fromisoformat(day).isoformat()
+    except ValueError:
+        return None
 
 
 def _as_iso_date(hint: str) -> str:

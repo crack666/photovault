@@ -174,9 +174,17 @@ def accept_date(point_id: str) -> dict:
             )
             written = bool(out.get("written"))
             reason = out.get("reason") or ""
+            # Steht die Zeit schon in der Datei, ist sie Ortszeit. Der Index
+            # haengt ihr trotzdem ein `Z` an; als UTC umgerechnet wurde aus dem
+            # 31.12. um 23:30 der 1. Januar des naechsten Jahres.
+            steht = out.get("previous")
+            if steht and steht[:10].replace(":", "-") == payload.get("date"):
+                when = datetime.strptime(steht, "%Y:%m:%d %H:%M:%S")
         except Exception as e:
             logger.warning("EXIF-Datum nicht schreibbar (%s): %s", path, e)
             reason = str(e)
+    if written:
+        _remember_hash(q, point_id, path)
     stamp = when.strftime("%Y-%m-%dT%H:%M:%S")
     if when.tzinfo is not None:
         from ingest.localtime import to_local
@@ -221,7 +229,8 @@ def set_date(point_id: str, req: SetDateRequest) -> dict:
     """
     day = (req.date or "").strip()
     try:
-        datetime.strptime(day, "%Y-%m-%d")
+        # `strptime` nimmt auch `2008-4-1`; im Index sortiert und filtert das falsch.
+        day = datetime.strptime(day, "%Y-%m-%d").date().isoformat()
     except ValueError as e:
         raise HTTPException(400, "Datum muss YYYY-MM-DD sein") from e
     clock = (req.time or "").strip()
@@ -258,6 +267,8 @@ def set_date(point_id: str, req: SetDateRequest) -> dict:
         except Exception as e:
             logger.warning("EXIF-Datum nicht schreibbar (%s): %s", path, e)
             reason = str(e)
+    if written:
+        _remember_hash(q, point_id, path)
     stamp = when.strftime("%Y-%m-%dT%H:%M:%S")
     q.set_payload(
         collection_name=PHOTOS,
@@ -279,6 +290,15 @@ def set_date(point_id: str, req: SetDateRequest) -> dict:
         "exif_reason": reason,
         "reembedded": stats.get("updated", 0),
     }
+
+
+def _remember_hash(q, point_id: str, path: str) -> None:
+    from ingest.identity import remember_file_hash
+
+    try:
+        remember_file_hash(q, point_id, path, PHOTOS)
+    except Exception as e:
+        logger.warning("Datei-Hash nicht gemerkt: %s (%s)", path, e)
 
 
 def _when_from_payload(payload: dict) -> datetime | None:

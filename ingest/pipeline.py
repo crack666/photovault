@@ -1,11 +1,9 @@
 """Ingest Pipeline Orchestrierung."""
 from __future__ import annotations
 
-import hashlib
 import logging
 import os
 import time
-import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -14,6 +12,8 @@ from typing import Any, Optional
 
 from ingest.gpu_tor import Pause as GpuPause
 from ingest.gpu_tor import call_with_pause
+
+from ingest.identity import content_hash, photo_uid_for, point_id_for, uid_of
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +128,10 @@ class IngestProgress:
         }
 
 
+#: Gerettet nur bei `date_source=accepted` (`_load_preserved`).
+ACCEPTED_DATE_FIELDS = ("date", "taken_at", "date_source", "date_confidence")
+
+
 @dataclass
 class PhotoRecord:
     photo_id: str
@@ -202,6 +206,8 @@ class IngestPipeline:
         self.timer = StageTimer()
         self.job = None
         self.parallel_clock = None
+        #: Pfad -> eingefrorene Kennung, siehe `_resolve_uids`.
+        self._uids: dict[str, str] = {}
 
     def run(self) -> IngestProgress:
         logger.info("Starting ingest pipeline")
@@ -276,7 +282,12 @@ class IngestPipeline:
         # Qdrants upsert ersetzt das ganze Payload. Alles, was nicht aus der
         # Datei rekonstruierbar ist -- bestaetigte Personen, eigene Notizen und
         # teuer erzeugte Captions -- muss deshalb vorher gerettet werden.
-        preserved = self._load_preserved(writer, files)
+        try:
+            self._resolve_uids(writer, files)
+            preserved = self._load_preserved(writer, files)
+        except Exception as e:
+            self.job.finish("error", phase=f"Index nicht lesbar: {e}"[:200])
+            raise
         if preserved:
             logger.info("Preserving user data on %d existing photos", len(preserved))
 
@@ -328,14 +339,13 @@ class IngestPipeline:
             pending: list[tuple[PhotoRecord, str]] = []
             for fp in batch:
                 try:
-                    photo_id = hashlib.sha256(fp.encode("utf-8")).hexdigest()
+                    photo_id = self._uid(fp)
                     record = PhotoRecord(photo_id=photo_id, file_path=fp)
                     prior = preserved.get(photo_id)
                     _apply_prior(record, prior)
                     with t.stage("file_times"):
                         _fill_file_times(record, Path(fp))
 
-                    from ingest.identity import content_hash
                     from ingest.media import kind_of
 
                     record.kind = kind_of(fp)
@@ -413,6 +423,7 @@ class IngestPipeline:
 
                     with t.stage("normalize"):
                         normalizer.normalize(record)
+                    _apply_accepted_date(record, prior)
 
                     ctx = record_context(record)
                     locked = bool(prior and prior.get("caption_locked"))
@@ -520,13 +531,12 @@ class IngestPipeline:
 
         def build_record(fp, _clock, _unused):
             from ingest.parallel import _Timed
-            photo_id = hashlib.sha256(fp.encode("utf-8")).hexdigest()
+            photo_id = self._uid(fp)
             record = PhotoRecord(photo_id=photo_id, file_path=fp)
             prior = preserved.get(photo_id)
             _apply_prior(record, prior)
             _fill_file_times(record, Path(fp))
 
-            from ingest.identity import content_hash
             from ingest.media import kind_of
 
             record.kind = kind_of(fp)
@@ -661,6 +671,7 @@ class IngestPipeline:
                     record.clip_embedding = got[0]["embedding"]
                     record.image_model = getattr(getattr(scene, "spec", None), "key", "clip")
                 normalizer.normalize(record)
+                _apply_accepted_date(record, getattr(record, "_prior", None))
                 # Speicher sofort freigeben -- sonst haelt die Warteschlange
                 # dutzende dekodierte Bilder gleichzeitig.
                 record._bgr = None
@@ -772,6 +783,9 @@ class IngestPipeline:
         # Weicht das Feld vom Pfad ab, ist das Feld falsch (ingest/spaces.py),
         # und ein verschobenes Foto bekaeme seinen alten Bereich zurueck.
         "trashed_at",
+        # Ein von Hand gesetztes Datum (`date_source=accepted`). Ins EXIF passt
+        # es nur bei JPEG; bei PNG, HEIC und Video lebt es allein im Index.
+        *ACCEPTED_DATE_FIELDS,
     )
 
     def _flush_batch(self, pending, text_emb, writer, t) -> None:
@@ -795,30 +809,28 @@ class IngestPipeline:
         pending.clear()
 
     def _load_preserved(self, writer, files: list[str]) -> dict[str, dict]:
-        """photo_id -> {caption_de, annotations, person_ids, person_names}."""
-        by_point = {
-            str(
-                uuid.uuid5(
-                    uuid.NAMESPACE_DNS, hashlib.sha256(f.encode("utf-8")).hexdigest()
-                )
-            ): hashlib.sha256(f.encode("utf-8")).hexdigest()
-            for f in files
-        }
+        """photo_id -> {caption_de, annotations, person_ids, person_names}.
+
+        Scheitert das Nachsehen, scheitert der Lauf. Bis 23.12.2026 ging er mit
+        dem weiter, was er bis dahin hatte -- und der Upsert loeschte Namen,
+        Notizen und Beschreibungen aller Fotos, die noch fehlten.
+        """
+        by_point = {point_id_for(self._uid(f)): self._uid(f) for f in files}
         out: dict[str, dict] = {}
         ids = list(by_point)
         for i in range(0, len(ids), 256):
-            try:
-                found = writer.client.retrieve(
-                    collection_name=self.config.collection,
-                    ids=ids[i : i + 256],
-                    with_payload=list(self.PRESERVE_FIELDS),
-                    with_vectors=False,
-                )
-            except Exception as e:
-                logger.warning("Preload of user data failed, continuing: %s", e)
-                return out
+            found = writer.client.retrieve(
+                collection_name=self.config.collection,
+                ids=ids[i : i + 256],
+                with_payload=list(self.PRESERVE_FIELDS),
+                with_vectors=False,
+            )
             for point in found:
-                payload = point.payload or {}
+                payload = dict(point.payload or {})
+                if payload.get("date_source") != "accepted":
+                    # Abgeleitete Daten rechnet der Lauf neu.
+                    for k in ACCEPTED_DATE_FIELDS:
+                        payload.pop(k, None)
                 kept = {k: payload.get(k) for k in self.PRESERVE_FIELDS if payload.get(k)}
                 if kept:
                     out[by_point[str(point.id)]] = kept
@@ -932,26 +944,81 @@ class IngestPipeline:
             logger.warning("Could not re-pin %s: %s", EMBED_MODEL, e)
 
     def _drop_already_indexed(self, writer, files: list[str]) -> list[str]:
-        """Fotos aussortieren, die schon als Punkt in der Collection liegen."""
-        ids = [
-            str(uuid.uuid5(uuid.NAMESPACE_DNS, hashlib.sha256(f.encode("utf-8")).hexdigest()))
-            for f in files
-        ]
-        existing: set[str] = set()
-        for i in range(0, len(ids), 256):
-            chunk = ids[i : i + 256]
-            try:
-                found = writer.client.retrieve(
-                    collection_name=self.config.collection,
-                    ids=chunk,
-                    with_payload=False,
-                    with_vectors=False,
-                )
-                existing.update(str(p.id) for p in found)
-            except Exception as e:
-                logger.warning("Resume lookup failed, processing all: %s", e)
-                return files
-        return [f for f, pid in zip(files, ids) if pid not in existing]
+        """Fotos aussortieren, die schon als Punkt in der Collection liegen.
+
+        Gefragt wird nach dem *Pfad*, nicht nur nach der daraus gerechneten
+        Kennung: die ist seit `photo_uid` eingefroren und passt nach dem ersten
+        Verschieben nicht mehr. Bis 23.12.2026 kam ein verschobenes Foto hier
+        als neu durch und stand doppelt im Index, und eine neue Datei am frei
+        gewordenen Pfad galt als bekannt und wurde nie eingelesen.
+        """
+        known: set[str] = set()
+        try:
+            for i in range(0, len(files), 256):
+                chunk = files[i : i + 256]
+                ids = {point_id_for(photo_uid_for(f)): f for f in chunk}
+                for p in writer.client.retrieve(
+                    collection_name=self.config.collection, ids=list(ids),
+                    with_payload=["file_path"], with_vectors=False,
+                ):
+                    f = ids[str(p.id)]
+                    if ((p.payload or {}).get("file_path") or f) == f:
+                        known.add(f)
+                rest = [f for f in chunk if f not in known]
+                known.update(_points_at(writer.client, self.config.collection, rest))
+        except Exception as e:
+            logger.warning("Resume lookup failed, processing all: %s", e)
+            return files
+        return [f for f in files if f not in known]
+
+    def _uid(self, path: str) -> str:
+        """Die Kennung dieser Datei: die gespeicherte, sonst die aus dem Pfad."""
+        return self._uids.get(path) or photo_uid_for(path)
+
+    def _resolve_uids(self, writer, files: list[str]) -> None:
+        """Vor dem Schreiben klaeren, welche Kennung jede Datei traegt.
+
+        Nur die Ausnahmen landen in `_uids`; der Normalfall bleibt gerechnet.
+
+        *Das Foto wurde verschoben:* sein Punkt nennt diesen Pfad, traegt aber
+        die Kennung von frueher -- die gilt.
+
+        *Ein anderes Foto lag frueher hier:* die gerechnete Kennung gehoert
+        ihm. Ohne Ausweichen ersetzte der Upsert seinen Punkt samt Namen und
+        Notizen, waehrend die Datei unversehrt am neuen Ort liegt.
+        """
+        coll = self.config.collection
+        for i in range(0, len(files), 256):
+            chunk = files[i : i + 256]
+            at = _points_at(writer.client, coll, chunk)
+            ids = {point_id_for(photo_uid_for(f)): f for f in chunk}
+            for path, payload in at.items():
+                self._uids[path] = uid_of(payload) or photo_uid_for(path)
+            for p in writer.client.retrieve(
+                collection_name=coll, ids=list(ids),
+                with_payload=["file_path", "content_sha256", "file_sha256"],
+                with_vectors=False,
+            ):
+                path, payload = ids[str(p.id)], p.payload or {}
+                other = payload.get("file_path")
+                if path in at or not other or other == path:
+                    continue
+                if not os.path.exists(other):
+                    # Zurueckgewandert? Dann sagt es der Inhalt.
+                    h = content_hash(path)
+                    if h and h in (payload.get("file_sha256"), payload.get("content_sha256")):
+                        continue
+                self._uids[path] = self._free_uid(writer.client, coll, path)
+
+    @staticmethod
+    def _free_uid(client, collection: str, path: str) -> str:
+        n = 2
+        while True:
+            uid = photo_uid_for(f"{path}\n{n}")
+            if not client.retrieve(collection_name=collection, ids=[point_id_for(uid)],
+                                   with_payload=False, with_vectors=False):
+                return uid
+            n += 1
 
     def _recognize_moved(self, writer, files: list[str]) -> list[str]:
         """Verschobene Dateien am Inhalt erkennen, statt sie neu aufzunehmen.
@@ -975,6 +1042,41 @@ class IngestPipeline:
             logger.info("%d Datei(en) als verschoben wiedererkannt, nicht neu aufgenommen",
                         len(erkannt))
         return bleibt
+
+
+def _points_at(client, collection: str, paths: list[str]) -> dict[str, dict]:
+    """{Pfad: Payload} der Punkte, die einen dieser Pfade nennen.
+
+    Stehen zwei Punkte am selben Pfad (Doppel aus Laeufen vor dem 23.12.2026),
+    gewinnt der mit der Arbeit des Menschen.
+    """
+    from qdrant_client.models import FieldCondition, Filter, MatchAny
+
+    out: dict[str, dict] = {}
+    if not paths:
+        return out
+    offset = None
+    while True:
+        batch, offset = client.scroll(
+            collection_name=collection, limit=512, offset=offset,
+            scroll_filter=Filter(must=[
+                FieldCondition(key="file_path", match=MatchAny(any=list(paths)))]),
+            with_payload=["file_path", "photo_uid", "photo_id", "person_names",
+                          "annotations", "caption_locked", "event_name"],
+            with_vectors=False,
+        )
+        for p in batch:
+            payload = p.payload or {}
+            path = payload.get("file_path")
+            if path not in out or (_has_user_data(payload) and not _has_user_data(out[path])):
+                out[path] = payload
+        if offset is None:
+            return out
+
+
+def _has_user_data(payload: dict) -> bool:
+    return any(payload.get(k) for k in
+               ("person_names", "annotations", "caption_locked", "event_name"))
 
 
 def _dry_run(sources: list[str], exclude: list[str]) -> None:
@@ -1126,6 +1228,8 @@ def main() -> None:
 def _load_image(file_path: str):
     """(Original, RGB-Fassung, Warnung). Das Original traegt die EXIF-Daten, die beim
     Konvertieren verloren gehen; die RGB-Fassung brauchen die Modelle."""
+    from ingest.netfs import is_transient
+
     try:
         from PIL import Image, ImageFile, ImageOps
 
@@ -1135,6 +1239,8 @@ def _load_image(file_path: str):
         try:
             raw.load()
         except OSError as e:
+            if is_transient(e):
+                raise
             logger.warning("truncated image during ingest: %s (%s)", file_path, e)
             warn = "truncated"
             if getattr(raw, "im", None) is None:
@@ -1151,6 +1257,12 @@ def _load_image(file_path: str):
         rgb = rgb if rgb.mode == "RGB" else rgb.convert("RGB")
         return raw, rgb, warn
     except Exception as e:
+        if is_transient(e):
+            # Ein Aussetzer der Freigabe, kein kaputtes Bild. Hier geschluckt,
+            # lief `retry_io` beim Aufrufer nie an, das Foto stand ohne
+            # Gesichter und Bildvektor im Index, und `--resume` hielt es fuer
+            # erledigt.
+            raise
         logger.debug("Could not decode %s: %s", file_path, e)
         return None, None, "unreadable"
 
@@ -1224,6 +1336,16 @@ def _apply_prior(record: PhotoRecord, prior: dict | None) -> None:
     # Nur weiterreichen, nie setzen: was im Papierkorb liegt, bleibt dort,
     # auch wenn die Datei erneut eingelesen wird.
     record.trashed_at = prior.get("trashed_at")
+
+
+def _apply_accepted_date(record: PhotoRecord, prior: dict | None) -> None:
+    """Das von Hand gesetzte Datum schlaegt alles, was der Lauf ermittelt hat."""
+    if not prior or prior.get("date_source") != "accepted":
+        return
+    record.date = prior.get("date")
+    record.taken_at = prior.get("taken_at")
+    record.date_source = "accepted"
+    record.date_confidence = prior.get("date_confidence") or 1.0
 
 
 def record_context(record: PhotoRecord) -> dict:

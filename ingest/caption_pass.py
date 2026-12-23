@@ -271,7 +271,7 @@ def run(
         return stats
 
     if exif_only:
-        _write_file_captions(photos, stats)
+        _write_file_captions(photos, stats, client, collection)
         logger.info(
             "EXIF: %d geschrieben, %d übersprungen, %d fehlgeschlagen",
             stats["exif_written"], stats["exif_skipped"], stats["exif_failed"],
@@ -320,10 +320,10 @@ def run(
         if busy is None:
             stats["failed"] += len(ready) - len(done)
         if done:
-            _write_captions(client, collection, done)
+            done = _write_captions(client, collection, done)
             stats["captioned"] += len(done)
             if write_exif:
-                _write_file_captions(done, stats)
+                _write_file_captions(done, stats, client, collection)
             # Erst schreiben, dann einbetten -- das Dokument soll die neue
             # Caption enthalten.
             result = rebuild_text_vectors(
@@ -374,7 +374,7 @@ def _read_images(photos: list[Photo], io_workers: int) -> None:
         list(pool.map(_load_image, photos))
 
 
-def _write_captions(client, collection: str, photos: list[Photo]) -> None:
+def _write_captions(client, collection: str, photos: list[Photo]) -> list[Photo]:
     """Caption, Quelle, Tags und Kopfzeile zurueckschreiben.
 
     `set_payload` statt `upsert` -- es ersetzt nur die genannten Felder und
@@ -384,7 +384,15 @@ def _write_captions(client, collection: str, photos: list[Photo]) -> None:
     `wait=True` ist hier kein Luxus: gleich danach liest `rebuild_text_vectors`
     den Punkt erneut, um das Dokument zu bauen. Ohne die Zusage saehe es unter
     Umstaenden noch die alte, leere Caption.
+
+    Ausgewaehlt wurde am Anfang des Laufs, geschrieben wird Stunden spaeter.
+    Was der Mensch dazwischen selbst beschrieben hat (`caption_locked`), bleibt
+    -- in Index und Datei. Zurueck kommen die Fotos, die geschrieben wurden.
     """
+    locked = _locked_now(client, collection, photos)
+    if locked:
+        logger.info("%d Fotos inzwischen von Hand beschrieben, bleiben so", len(locked))
+        photos = [p for p in photos if str(p.point_id) not in locked]
     for photo in photos:
         merged = dict(photo.payload)
         merged["caption_de"] = photo.caption_de
@@ -403,9 +411,23 @@ def _write_captions(client, collection: str, photos: list[Photo]) -> None:
             )
         except Exception as e:
             logger.warning("Payload update failed for %s: %s", photo.file_path, e)
+    return photos
 
 
-def _write_file_captions(photos: list[Photo], stats: dict) -> None:
+def _locked_now(client, collection: str, photos: list[Photo]) -> set[str]:
+    try:
+        found = client.retrieve(
+            collection_name=collection, ids=[p.point_id for p in photos],
+            with_payload=["caption_locked"], with_vectors=False,
+        )
+    except Exception as e:
+        logger.warning("Sperren nicht lesbar: %s", e)
+        return set()
+    return {str(p.id) for p in found if (p.payload or {}).get("caption_locked")}
+
+
+def _write_file_captions(photos: list[Photo], stats: dict, client=None,
+                         collection: str = "photos") -> None:
     """Satz in die Datei — best effort, der Index ist schon geschrieben."""
     from ingest.exif_writer import write_caption
     from ingest.netfs import retry_io
@@ -436,6 +458,13 @@ def _write_file_captions(photos: list[Photo], stats: dict) -> None:
             continue
         if out.get("written"):
             stats["exif_written"] = stats.get("exif_written", 0) + 1
+            if client is not None:
+                from ingest.identity import remember_file_hash
+
+                try:
+                    remember_file_hash(client, photo.point_id, photo.file_path, collection)
+                except Exception as e:
+                    logger.warning("Datei-Hash nicht gemerkt: %s (%s)", photo.file_path, e)
         else:
             stats["exif_skipped"] = stats.get("exif_skipped", 0) + 1
             if out.get("reason"):

@@ -9,6 +9,14 @@ logger = logging.getLogger(__name__)
 SKIP_NAMES = {"thumbs.db", "desktop.ini", ".ds_store", "albumart.jpg"}
 
 
+def _is_utf8(text: str) -> bool:
+    try:
+        text.encode("utf-8")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
 def _is_image(path: Path) -> bool:
     if not path.is_file():
         return False
@@ -75,12 +83,20 @@ class NASScanner:
             raise FileNotFoundError(f"Source path not found: {', '.join(missing)}")
         seen: set[str] = set()
         files: list[str] = []
+        broken = 0
         for src in self.sources:
             n = 0
             for p in src.rglob("*"):
                 if self._in_hidden_dir(p, src) or self._excluded(p) or not _is_image(p):
                     continue
                 sp = str(p)
+                if not _is_utf8(sp):
+                    # Alte Linux-Platten tragen Namen in Latin-1. Der Index
+                    # nimmt nur UTF-8; ungeprueft brach der ganze Lauf an der
+                    # ersten solchen Datei ab.
+                    broken += 1
+                    logger.warning("Name ist kein UTF-8, uebersprungen: %r", sp)
+                    continue
                 if sp in seen:      # ueberlappende Wurzeln doppeln sonst
                     continue
                 seen.add(sp)
@@ -88,6 +104,8 @@ class NASScanner:
                 n += 1
             logger.info("  %s: %d files", src, n)
         files.sort()
+        if broken:
+            logger.warning("%d Dateien uebersprungen: umbenennen (UTF-8), dann neu einlesen", broken)
         logger.info("Found %d media files across %d source(s)", len(files), len(self.sources))
         return files
 

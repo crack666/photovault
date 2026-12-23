@@ -39,6 +39,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timezone
 
+from ingest.identity import remember_file_hash
 from ingest.exif_writer import (
     WRITABLE_SUFFIXES,
     ExifWriteError,
@@ -229,6 +230,13 @@ def _process(item, apply: bool) -> str:
     return "waere geschrieben" if not apply else out["reason"]
 
 
+def _remember(client, collection: str, point_id, path: str) -> None:
+    try:
+        remember_file_hash(client, point_id, path, collection)
+    except Exception as e:
+        logger.warning("Datei-Hash nicht gemerkt: %s (%s)", path, e)
+
+
 def run(client, collection: str = "photos", apply: bool = False,
         workers: int = 8, limit: int | None = None,
         folders: set[str] | None = None) -> Counter:
@@ -254,12 +262,15 @@ def run(client, collection: str = "photos", apply: bool = False,
             if hit is None:
                 tally["uebersprungen"] += 1
                 continue
-            work.append(hit)
+            work.append((getattr(point, "id", None), hit))
 
         if work:
             with ThreadPoolExecutor(max_workers=workers) as pool:
-                for outcome in pool.map(lambda i: _process(i, apply), work):
+                outcomes = pool.map(lambda w: _process(w[1], apply), work)
+                for (point_id, hit), outcome in zip(work, outcomes):
                     tally[outcome] += 1
+                    if outcome == "geschrieben" and point_id is not None:
+                        _remember(client, collection, point_id, hit[0])
 
         if offset is None or (limit and seen >= limit):
             break

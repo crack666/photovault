@@ -857,7 +857,10 @@ rekonstruierbar ist, wird deshalb vorher gelesen und zurückgeschrieben:
 (`IngestPipeline.PRESERVE_FIELDS` in `ingest/pipeline.py`). Ohne das löscht ein
 `--skip-caption`-Lauf jede Caption und jede bestätigte Person, und ein Lauf mit
 `--no-resume` holte weggeworfene Fotos zurück. *(Nachgemessen 06.11.2026, #61:
-hier standen nur die ersten vier Felder.)*
+hier standen nur die ersten vier Felder.)* Dazu kommt seit 23.12.2026 ein von
+Hand gesetztes Datum (`date_source=accepted`), das bei PNG, HEIC und Video nur im
+Index steht. Lassen sich diese Felder nicht lesen, bricht der Lauf ab, statt sie zu
+überschreiben.
 
 ### Werkzeuge
 

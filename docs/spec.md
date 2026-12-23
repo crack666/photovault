@@ -84,7 +84,7 @@ location, date_range, description, people, type, notes
 | Lokal | 100 % lokal, kein Cloud |
 | Skalierung | 50k Metadaten+Face+CLIP in < 2h mit `--skip-caption`; Vision nachziehen |
 | Query-Latenz | < 500ms |
-| Idempotent | Re-Ingest = Upsert; Kennung `photo_uid` einmal aus dem Pfad gebildet, danach eingefroren, Wiedererkennung über `content_sha256` (`ingest/identity.py`; hier stand „Pfad-Hash“, korrigiert 06.11.2026, #61) |
+| Idempotent | Re-Ingest = Upsert; Kennung `photo_uid` einmal aus dem Pfad gebildet, danach eingefroren, Wiedererkennung über `file_sha256` (seit 23.12.2026, nach eigenem EXIF-Schreiben), sonst `content_sha256` (`ingest/identity.py`; hier stand „Pfad-Hash“, korrigiert 06.11.2026, #61) |
 | Robustheit | EXIF-Fehler → skip + log, nie crash |
 
 ## Acceptance Scenarios

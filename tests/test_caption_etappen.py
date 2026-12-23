@@ -126,7 +126,7 @@ def test_was_vor_der_ablehnung_fertig_war_wird_geschrieben(monkeypatch):
     geschrieben = []
     monkeypatch.setattr(cp, "select_photos", lambda *a, **k: fotos)
     monkeypatch.setattr(cp, "_read_images", lambda chunk, n: [setattr(p, "image_b64", "x") for p in chunk])
-    monkeypatch.setattr(cp, "_write_captions", lambda c, col, ps: geschrieben.extend(p.point_id for p in ps))
+    monkeypatch.setattr(cp, "_write_captions", lambda c, col, ps: geschrieben.extend(p.point_id for p in ps) or ps)
     monkeypatch.setattr(cp, "rebuild_text_vectors", lambda *a, **k: {"updated": 0})
     monkeypatch.setattr(cp, "TextEmbedder", lambda: None)
 

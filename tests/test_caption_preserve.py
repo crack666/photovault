@@ -8,6 +8,8 @@ loescht ausserdem jede bestaetigte Person und jede eigene Notiz.
 import hashlib
 import uuid
 
+import pytest
+
 from ingest.pipeline import IngestConfig, IngestPipeline
 
 
@@ -85,10 +87,12 @@ class TestPreserveUserData:
         out = self.pipeline._load_preserved(_FakeWriter(client), [known, empty, absent])
         assert list(out) == [_photo_id(known)]
 
-    def test_lookup_failure_does_not_break_ingest(self):
+    def test_lookup_failure_stops_the_ingest(self):
+        """Bis 23.12.2026 lief er weiter -- und der Upsert loeschte, was hier
+        nicht gelesen werden konnte."""
         class _Broken(_FakeClient):
             def retrieve(self, *a, **kw):
                 raise RuntimeError("qdrant down")
 
-        out = self.pipeline._load_preserved(_FakeWriter(_Broken({})), ["/p/1.jpg"])
-        assert out == {}
+        with pytest.raises(RuntimeError, match="qdrant down"):
+            self.pipeline._load_preserved(_FakeWriter(_Broken({})), ["/p/1.jpg"])
