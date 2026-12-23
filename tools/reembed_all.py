@@ -15,7 +15,7 @@ Regel passt und welcher nicht. Der Lauf ist dafuer folgenlos wiederholbar --
 zweimal einbetten ergibt denselben Vektor. Wer in Haeppchen arbeiten will,
 nimmt `--prefix` fuer ein Verzeichnis oder `--limit` fuer eine Obergrenze.
 
-**Der Lauf belegt Ollama.** Je Foto ein Embedding-Aufruf, gemessen ~130 ms.
+**Der Lauf belegt das Embedding-Modell** (LiteLLM oder Ollama). Je Foto ein Embedding-Aufruf, gemessen ~130 ms.
 Laeuft parallel ein Vision-Lauf, teilen sich beide die Grafikkarte -- dann
 lieber warten oder in Haeppchen arbeiten.
 """
@@ -82,7 +82,7 @@ def main() -> None:
         return
 
     minutes = len(ids) * SECONDS_PER_PHOTO / 60
-    print(f"{len(ids)} Fotos, geschaetzt {minutes:.0f} min Ollama-Zeit.")
+    print(f"{len(ids)} Fotos, geschaetzt {minutes:.0f} min Embedding-Zeit.")
     if args.dry_run:
         print("Trockenlauf -- nichts geschrieben.")
         return

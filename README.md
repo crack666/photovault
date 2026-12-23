@@ -87,7 +87,8 @@ Jobs-Seite: Läufe, deren Voraussetzung nicht da ist, sind dort gesperrt und
 nennen den Grund, statt „gestartet" zu melden und still zu sterben.
 
 **Optional — [Ollama](https://ollama.com) für deutsche Bildbeschreibungen**,
-hinter [LiteLLM](https://docs.litellm.ai) oder direkt. Der Docker-Verbund des
+hinter [LiteLLM](https://docs.litellm.ai) oder direkt; hinter LiteLLM geht auch
+ein anderer Server, etwa llama-server. Der Docker-Verbund des
 Setup-Wizards bringt eines mit (Profil `ollama`, `start.bat` schaltet es ein; mit
 NVIDIA-Karte reicht das Skript die GPU durch, sonst rechnet der Prozessor). Wer
 schon ein Ollama hat, trägt im Wizard dessen Adresse ein — es muss dann auf allen
@@ -716,7 +717,13 @@ Beschreibungen erzeugt.
 ## Ohne Docker entwickeln
 
 Wer am Code arbeitet, will die Pipeline direkt starten. Qdrant und LiteLLM
-(mit Ollama dahinter) laufen dann als eigene Dienste (oder aus dem Compose-Verbund oben).
+laufen dann als eigene Dienste (oder aus dem Compose-Verbund oben). Welches
+Programm hinter LiteLLM die Modelle rechnet, ist PhotoVault egal: auf crackdesk
+ist es seit 23.12.2026 llama-server mit denselben Gewichten (gemessen am selben
+Tag: Port 11434 antwortet dort nicht mehr). Vorher stand hier „LiteLLM (mit
+Ollama dahinter)“. Die Suchvektoren bleiben gültig (gleiche
+Gewichte; ai-stack maß am 22.12.2026 an 200 Punkten einer anderen Collection
+Kosinus 0,9997 im Median).
 
 Eigene venv (`~/.venvs/photovault`), **nicht** die globale: PhotoVault braucht
 `onnxruntime-gpu`, das `onnxruntime` ersetzt und andere Projekte still auf die GPU

@@ -245,11 +245,46 @@ def test_warmup_via_litellm_pins_caption_and_embedder(monkeypatch):
     monkeypatch.setattr("ingest.ollama_client.litellm_url", lambda: "http://127.0.0.1:4000")
     monkeypatch.setattr("ingest.ollama_client.post_json", fake_post)
     IngestPipeline(IngestConfig(source="/x"))._warm_caption_model()
-    assert calls[0][0].endswith("/v1/chat/completions")
-    assert calls[1][0].endswith("/v1/embeddings")
-    assert calls[0][1]["model"] == CAPTION_MODEL
-    assert calls[1][1]["model"] == EMBED_MODEL
-    assert "num_ctx" not in calls[0][1]
+    # Erst der Embedder: kommt er nach dem Chat, verdraengt llama-server den Chat.
+    assert [u.rsplit("/v1/", 1)[1] for u, _ in calls] == ["embeddings", "chat/completions"]
+    assert calls[0][1]["model"] == EMBED_MODEL
+    assert calls[1][1]["model"] == CAPTION_MODEL
+    assert "num_ctx" not in calls[1][1]
+    assert "metadata" not in calls[1][1]
+
+
+def test_warmup_nennt_dem_gpu_tor_die_eigene_reservierung(monkeypatch):
+    """Ohne die Kennung sperrt die eigene Reservierung das Aufwaermen, und die
+    ersten Captions laufen beim Laden in ihre 180-s-Frist."""
+    from ingest.pipeline import IngestConfig, IngestPipeline
+
+    chats = []
+
+    def fake_post(url, payload, timeout=180, headers=None):
+        if url.endswith("/v1/chat/completions"):
+            chats.append(payload)
+        return {}
+
+    monkeypatch.setenv("PHOTOVAULT_GPU_TOR_VON", "photovault-lauf")
+    monkeypatch.setattr("ingest.ollama_client.post_json", fake_post)
+    IngestPipeline(IngestConfig(source="/x"))._warm_caption_model()
+    assert [c["metadata"] for c in chats] == [{"gpu_tor_von": "photovault-lauf"}]
+
+
+def test_warmup_laedt_das_caption_modell_auch_ohne_embedder(monkeypatch):
+    from ingest.pipeline import IngestConfig, IngestPipeline
+
+    urls = []
+
+    def fake_post(url, payload, timeout=180, headers=None):
+        urls.append(url)
+        if url.endswith("/v1/embeddings"):
+            raise OSError("Embedder weg")
+        return {}
+
+    monkeypatch.setattr("ingest.ollama_client.post_json", fake_post)
+    IngestPipeline(IngestConfig(source="/x"))._warm_caption_model()
+    assert urls[-1].endswith("/v1/chat/completions")
 
 
 def test_no_path_talks_to_ollama_directly():

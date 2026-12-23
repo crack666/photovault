@@ -1,6 +1,7 @@
 """Text-Embedding: LiteLLM-Pool `embedder` (Vorgabe), sonst Ollama direkt.
 
-Hier: LiteLLM-Alias `embedder` = qwen3-embedding:4b-ctx2k, 2560 Dimensionen.
+Hier: LiteLLM-Alias `embedder` = Qwen3-Embedding 4B, 2k Kontext, 2560 Dimensionen
+(auf crackdesk seit 23.12.2026 ueber llama-server statt Ollama, gleiche Gewichte).
 Vorgabe ist LiteLLM (photovault#19); Embeddings laesst das GPU-Tor immer
 durch, die Suche funktioniert also auch waehrend eines Spiels. Mit
 ``PHOTOVAULT_LLM=ollama`` oder der Wahl "Ollama" im Setup-Wizard geht es an

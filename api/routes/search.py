@@ -321,11 +321,14 @@ def _caption_hits(client, filter_, query: str, *, limit: int, offset: int,
     Gemessen an Jonas Meyer + „Balkon“: Cosinus 0,45 für ein Sofa,
     0,44 für ein Bier. Ohne die Wortprüfung ist die Rangfolge Rauschen.
     """
+    from api.capabilities import hint_for, model_for
     from ingest.text_embedder import TextEmbedder
 
     vec = TextEmbedder().embed(query)
     if vec is None:
-        raise HTTPException(503, "Text-Embedding fehlgeschlagen (Ollama erreichbar?)")
+        # Die Abhilfe haengt am Modus: "Ollama erreichbar?" war mit LiteLLM falsch.
+        raise HTTPException(
+            503, f"Text-Embedding fehlgeschlagen. {hint_for('embed', model_for('embed'))}")
     terms = caption_tokens(query)
     points = client.query_points(
         collection_name=COLLECTION, query=vec, using="text",
