@@ -22,6 +22,7 @@ import json
 import logging
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +52,8 @@ DEFAULTS: dict[str, Any] = {
 MODES = ("ollama", "openai", "off")
 
 _lock = threading.Lock()
+#: Lesen, einmischen, schreiben: nur einer zur Zeit.
+_save_lock = threading.Lock()
 _cache: tuple[str, float, dict] = ("", -1.0, {})
 
 
@@ -93,7 +96,7 @@ def load() -> dict:
         data: dict = {}
         if stamp >= 0:
             try:
-                raw = json.loads(path.read_text(encoding="utf-8"))
+                raw = json.loads(path.read_text(encoding="utf-8-sig"))
                 if isinstance(raw, dict):
                     data = raw
                 else:
@@ -112,12 +115,19 @@ def save(patch: dict) -> dict:
     nicht die halbe Datei hinterlaesst. Auf POSIX nur fuer den Besitzer
     lesbar -- ein Cloud-Schluessel kann drinstehen.
     """
+    with _save_lock:
+        return _save(patch)
+
+
+def _save(patch: dict) -> dict:
     path = settings_path()
-    with _lock:
-        current = _cache[2] if _cache[0] == str(path) and _cache[2] else None
-    base = current or load()
+    # Immer von der Platte: der Cache kennt nicht, was inzwischen jemand von
+    # Hand oder ein anderer Prozess geschrieben hat, und Speichern loeschte es.
+    reset_cache()
+    base = load()
     merged = _merge(base, patch)
     path.parent.mkdir(parents=True, exist_ok=True)
+    _keep_broken(path)
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
     try:
@@ -127,6 +137,24 @@ def save(patch: dict) -> dict:
     os.replace(tmp, path)
     reset_cache()
     return copy.deepcopy(merged)
+
+
+def _keep_broken(path: Path) -> None:
+    """Eine unlesbare Datei beiseitelegen, statt sie mit Vorgaben zu ersetzen.
+
+    Ein Komma zuviel beim Bearbeiten, und der naechste Klick im Wizard loeschte
+    Schluessel und NAS-Zugaenge.
+    """
+    try:
+        if isinstance(json.loads(path.read_text(encoding="utf-8-sig")), dict):
+            return
+    except FileNotFoundError:
+        return
+    except ValueError:
+        pass
+    aside = path.with_name(f"{path.stem}.defekt-{int(time.time())}{path.suffix}")
+    os.replace(path, aside)
+    logger.warning("%s war nicht lesbar, liegt jetzt unter %s", path, aside)
 
 
 def reset_cache() -> None:

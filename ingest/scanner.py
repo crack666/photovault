@@ -120,7 +120,7 @@ def load_sources(path: str) -> tuple[list[str], list[str]]:
     """
     include: list[str] = []
     exclude: list[str] = []
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8-sig") as f:
         for raw in f:
             line = raw.split("#", 1)[0].strip()
             if not line:

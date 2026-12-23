@@ -21,8 +21,10 @@ der abgewählte Ordner im Index noch hat, und wie man sie los wird.
 """
 from __future__ import annotations
 
+import functools
 import logging
 import os
+import threading
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
@@ -35,6 +37,18 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 FILE = os.environ.get("PHOTOVAULT_SOURCES", "sources.txt")
+
+#: Lesen, aendern, schreiben: nur einer zur Zeit. Zwei schnelle Klicks lasen
+#: sonst denselben Stand, und der erste Haken war weg.
+_edit = threading.Lock()
+
+
+def _exclusive(fn):
+    @functools.wraps(fn)
+    def locked(*args, **kwargs):
+        with _edit:
+            return fn(*args, **kwargs)
+    return locked
 
 
 def _in_der_bibliothek(pfad: str) -> str:
@@ -142,6 +156,7 @@ def list_sources() -> dict:
 
 
 @router.post("/toggle")
+@_exclusive
 def toggle_source(req: ToggleRequest) -> dict:
     s = src.read(FILE)
     if not any(e.line == req.line for e in s.entries):
@@ -191,6 +206,7 @@ def _read_or_new() -> src.SourcesFile:
 
 
 @router.post("/add")
+@_exclusive
 def add_source(req: AddRequest) -> dict:
     p = _in_der_bibliothek(req.path.rstrip("/"))
     if not Path(p).is_dir():
@@ -212,6 +228,7 @@ class RemoveRequest(BaseModel):
 
 
 @router.post("/remove")
+@_exclusive
 def remove_source(req: RemoveRequest) -> dict:
     """Eine Zeile ganz herausnehmen.
 
@@ -272,12 +289,14 @@ def browse(path: str = "") -> dict:
     if not p.is_dir():
         raise HTTPException(404, f"Kein Verzeichnis: {p}")
 
-    from ingest.scanner import _is_image
+    from ingest.scanner import _is_image, _is_utf8
 
     dirs = []
     try:
         for kind in sorted(p.iterdir(), key=lambda x: x.name.lower()):
-            if not kind.is_dir() or kind.name.startswith("."):
+            # Kein UTF-8 (alte Linux-Platte): liesse sich nicht als JSON senden,
+            # und die ganze Ordnerliste fiele mit einem Fehler aus.
+            if not kind.is_dir() or kind.name.startswith(".") or not _is_utf8(kind.name):
                 continue
             bilder, unter, angeschnitten = 0, False, False
             try:

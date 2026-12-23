@@ -100,6 +100,8 @@ services:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-}
       PHOTOVAULT_CAPTION_MODEL: ${PHOTOVAULT_CAPTION_MODEL:-}
       PHOTOVAULT_EMBED_MODEL: ${PHOTOVAULT_EMBED_MODEL:-}
+      # Eigene Domain vor PhotoVault, mehrere mit Komma (api/main.py: host_allowed).
+      PHOTOVAULT_HOSTS: ${PHOTOVAULT_HOSTS:-}
       MODEL_DIR: /models
     extra_hosts:
       - "host.docker.internal:host-gateway"

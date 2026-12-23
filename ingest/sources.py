@@ -66,7 +66,7 @@ def _split(raw: str) -> tuple[str, bool] | None:
 
 def read(path: str = "sources.txt") -> SourcesFile:
     """Die Datei zeilenweise lesen -- alles bleibt erhalten."""
-    with open(path, encoding="utf-8") as fh:
+    with open(path, encoding="utf-8-sig") as fh:  # der Windows-Editor setzt eine BOM
         lines = fh.read().split("\n")
 
     out = SourcesFile(path=path, lines=lines)
@@ -119,6 +119,12 @@ def add(lines: list[str], path: str, exclude: bool = False) -> list[str]:
         raise ValueError(f"Absoluter Pfad erwartet, nicht {path!r}")
     lines = list(lines)
     neu = f"-{p}" if exclude else p
+    # Nur aufnehmen, was sich genauso wieder liest. Hinter `#` beginnt ein
+    # Kommentar: aus `/fotos/Privat #2` wurde still `/fotos/Privat`.
+    if "\n" in p or "\r" in p or _split(neu) != (neu, True):
+        raise ValueError(f"Diesen Ordnernamen kann die Quellenliste nicht halten "
+                         f"('#', Zeilenumbruch oder Leerzeichen am Ende): {p!r}. "
+                         "Bitte den Ordner umbenennen oder den darueber waehlen.")
     # Am Ende genau eine Leerzeile lassen, sonst waechst die Datei mit jedem
     # Zusatz um eine.
     while lines and not lines[-1].strip():
