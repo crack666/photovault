@@ -288,9 +288,9 @@ async function renamePerson(p) {
    saubere Eintrag, „Karo“ findet trotzdem „Annika Wolf“. */
 async function editAliases(p) {
   const current = (p.aliases || []).join(", ");
-  // Leer bedeutet hier „alle entfernen" und ist damit eine gueltige Antwort.
-  // `askText` gibt fuer leeren Text `null` zurueck, also wird das Abbrechen
-  // hier nicht am Inhalt erkannt, sondern eigens gefragt.
+  // Leer bedeutet hier „alle entfernen" und ist damit eine gueltige Antwort;
+  // `null` heisst abgebrochen. Bis 23.12.2026 war beides dasselbe, und Escape
+  // loeschte alle Spitznamen.
   const input = await askText({
     title: `Spitznamen für „${p.name}“`,
     lead: "Mit Komma trennen. Damit findet die Suche die Person auch unter diesen Namen. "
@@ -298,12 +298,13 @@ async function editAliases(p) {
     placeholder: "Karo, Kari",
     ok: "Speichern",
     value: current,
+    allowEmpty: true,
   });
-  if (input === null && current === "") return;
+  if (input === null || input === current) return;
   try {
     const res = await api(`/api/persons/${encodeURIComponent(p.id)}/aliases`, {
       method: "POST",
-      body: JSON.stringify({ aliases: (input || "").split(",").map((s) => s.trim()).filter(Boolean) }),
+      body: JSON.stringify({ aliases: input.split(",").map((s) => s.trim()).filter(Boolean) }),
     });
     forgetPeopleList();  // Picker im Suchtab neu laden
     notify(res.aliases.length

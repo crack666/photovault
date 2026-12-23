@@ -24,6 +24,7 @@ let current = null;     // {photoId, faces, named, note}
 let onChange = () => {};
 let follow = null;      // {faceId, personId, name, msg} -- Nachfrage nach dem Benennen
 let dropped = new Set(); // in der Nachfrage abgewählte Gesichter
+let mounted = 0;        // zählt die Aufrufe: nur die Antwort auf den jüngsten gilt
 
 export async function mountFaceStrip(host, photoId, opts = {}) {
   if (opts.onChange) onChange = opts.onChange;
@@ -32,16 +33,19 @@ export async function mountFaceStrip(host, photoId, opts = {}) {
   follow = null;
   dropped = new Set();
   if (!host) return;
+  const mine = ++mounted;
   host.classList.remove("hidden");
   host.innerHTML = `<div class="fs-head muted">Gesichter …</div>`;
   let data;
   try {
     data = await api(`/api/faces?photo=${encodeURIComponent(photoId)}`);
   } catch (e) {
+    if (mine !== mounted) return;
     host.innerHTML = `<div class="fs-err">Gesichter nicht abrufbar: ${
       escapeHtml(String(e.message || e))}</div>`;
     return;
   }
+  if (mine !== mounted) return;
   if (!data.faces.length) { host.classList.add("hidden"); host.innerHTML = ""; return; }
   current = { photoId, ...data };
   paint(host);
@@ -211,6 +215,10 @@ function renameMode(host) {
 
 async function run(host, path, body, done, named) {
   state(host, "speichert …");
+  // Vor dem Warten merken: wer inzwischen weiterblättert, bekäme sonst den
+  // Streifen dieses Fotos unter das nächste gelegt.
+  const { photoId } = current;
+  const faceId = openFace;
   let res;
   try {
     res = await api(path, { method: "POST", body: JSON.stringify(body) });
@@ -219,8 +227,6 @@ async function run(host, path, body, done, named) {
     return;
   }
   const msg = done(res);
-  const photoId = current.photoId;
-  const faceId = openFace;
   // Neu laden statt lokal nachziehen: eine Zuordnung verändert auch die
   // Vorschläge der übrigen Gesichter auf demselben Foto.
   //
@@ -230,7 +236,9 @@ async function run(host, path, body, done, named) {
   // Namensfelder erst nach dem Neuladen.
   forgetPeopleList();
   refreshPersonNames();
+  if (!current || current.photoId !== photoId) return;
   await mountFaceStrip(host, photoId);
+  if (!current || current.photoId !== photoId) return;
   onChange();
   const who = named ? named(res) : null;
   if (who && who.id) {
@@ -258,12 +266,15 @@ async function drawFollow(host) {
   if (!panel || !follow) return;
   if (!follow.faces) {
     panel.innerHTML = `<div class="fs-form muted">suche ähnliche Gesichter …</div>`;
+    const asked = follow;
     try {
       const r = await api(`/api/faces/${encodeURIComponent(follow.faceId)}/lookalikes`);
+      if (follow !== asked) return;
       follow.faces = r.faces;
       follow.total = r.count;
       follow.threshold = r.threshold;
     } catch (e) {
+      if (follow !== asked) return;
       // Kein stiller Abbruch: ohne Hinweis sieht das aus wie „es gibt keine“.
       panel.innerHTML = `<div class="fs-err">Ähnliche Gesichter nicht abrufbar: ${
         escapeHtml(String(e.message || e))}</div>`;
@@ -330,6 +341,7 @@ async function onFollow(host, btn) {
     return;
   }
   forgetPeopleList();
+  if (!current || current.photoId !== photoId) return;
   await mountFaceStrip(host, photoId);
   onChange();
   state(host, `${num(res.assigned)} weitere Gesichter sind jetzt ${name}.`);

@@ -170,8 +170,9 @@ function escapeAttr(s) {
     Stand vorher zweimal im Quelltext, einmal im Atlas und einmal nirgends:
     die Personenansicht benutzte noch `prompt()`. Deshalb hier, wo beide
     hinlangen können. */
+// `allowEmpty`: leer bestätigt gibt "" statt `null`, wo Leeren eine Antwort ist.
 export async function askText({ title, lead, placeholder = "", ok = "Übernehmen", rows = 2,
-                                value = "" }) {
+                                value = "", allowEmpty = false }) {
   const dlg = openModal({
     title, lead,
     body: `<textarea class="pv-text" id="pv-text" rows="${rows}"
@@ -193,8 +194,9 @@ export async function askText({ title, lead, placeholder = "", ok = "Übernehmen
     }
   };
   const answer = await dlg.wait();
-  const text = (answer === "ok" ? field.value : "").trim();
-  return text || null;
+  if (answer !== "ok") return null;
+  const text = field.value.trim();
+  return text || (allowEmpty ? "" : null);
 }
 
 

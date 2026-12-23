@@ -121,6 +121,11 @@ function onDragImage(e) {
   e.dataTransfer.setData("DownloadURL", `application/octet-stream:${name}:${url}`);
 }
 
+/** Das Foto, das gerade zu sehen ist. */
+function shownId() {
+  return (lbPhotos[lbIndex] || {}).id;
+}
+
 function openLightbox(i) {
   lbIndex = Math.max(0, Math.min(i, lbPhotos.length - 1));
   const ph = lbPhotos[lbIndex];
@@ -131,6 +136,10 @@ function openLightbox(i) {
     <span class="muted"> — ${lbIndex + 1} von ${lbPhotos.length}</span>`;
   setLbInfoOpen(lbInfoOpen());
   $("lightbox").classList.remove("hidden");
+  // Bis die Angaben zu diesem Foto da sind, gehoeren Knoepfe und Gesichter noch
+  // zum vorigen -- also wirken sie so lange nicht.
+  $("lb-info").dataset.photoId = "";
+  $("lb-faces").classList.add("hidden");
   rememberPhoto(ph.id);
   loadPhotoInfo(ph.id);
 }
@@ -187,7 +196,13 @@ async function loadPhotoInfo(id, opts = {}) {
   dl.innerHTML = "<dt class='muted'>lädt …</dt><dd></dd>";
   let d;
   try { d = await api(`/api/photos/${encodeURIComponent(id)}`); }
-  catch (e) { dl.innerHTML = `<dt class='muted'>Fehler</dt><dd>${escapeHtml(e.message)}</dd>`; return; }
+  catch (e) {
+    if (shownId() === id) dl.innerHTML = `<dt class='muted'>Fehler</dt><dd>${escapeHtml(e.message)}</dd>`;
+    return;
+  }
+  // Inzwischen weitergeblaettert: diese Antwort gehoert zu einem anderen Foto.
+  // Ohne das zeigte die Ansicht B, und Beschreibung und Papierkorb trafen A.
+  if (shownId() !== id) return;
   $("lb-info").dataset.photoId = id;
   showMedia(lbPhotos[lbIndex] || { id }, d);
 
@@ -305,11 +320,12 @@ async function trashFromLightbox(id, back) {
       body: JSON.stringify({ photo_ids: [id], trashed: !back }),
     });
   } catch (e) {
-    state.textContent = `Fehlgeschlagen: ${String(e.message || e).slice(0, 120)}`;
     btn.disabled = false;
+    if (shownId() === id) state.textContent = `Fehlgeschlagen: ${String(e.message || e).slice(0, 120)}`;
     return;
   }
   btn.disabled = false;
+  if (shownId() !== id) return;
   btn.dataset.back = back ? "" : "1";
   btn.textContent = back ? "In den Papierkorb" : "Zurückholen";
   btn.classList.toggle("danger", back);
@@ -376,8 +392,9 @@ export function bindLightbox() {
         method: "POST",
         body: JSON.stringify({ caption_de: $("lb-caption").value, lock: true }),
       });
-      const ph = lbPhotos[lbIndex];
+      const ph = lbPhotos.find((p) => p.id === id);
       if (ph) ph.caption_de = res.caption_de;
+      if (shownId() !== id) return;
       await loadPhotoInfo(id);
       $("lb-cap-state").textContent = res.locked
         ? "gespeichert — bleibt bei neuen Läufen erhalten"
@@ -392,6 +409,7 @@ export function bindLightbox() {
     $("lb-date-state").textContent = "schreibt …";
     try {
       const res = await api(`/api/photos/${encodeURIComponent(id)}/accept-date`, { method: "POST" });
+      if (shownId() !== id) return;
       await loadPhotoInfo(id);
       $("lb-date-state").textContent = res.written
         ? "übernommen — steht jetzt in den Bilddaten"
@@ -410,6 +428,7 @@ export function bindLightbox() {
         method: "POST",
         body: JSON.stringify({ date: day }),
       });
+      if (shownId() !== id) return;
       await loadPhotoInfo(id);
       $("lb-date-state").textContent = res.written
         ? "gesetzt — steht in Index und Datei"
@@ -435,6 +454,7 @@ export function bindLightbox() {
         method: "POST",
         body: JSON.stringify({ caption_de: text, lock: true }),
       });
+      if (shownId() !== id) return;
       await loadPhotoInfo(id);
     } catch (err) {
       $("lb-cap-state").textContent = `Fehler: ${String(err.message || err).slice(0, 120)}`;
