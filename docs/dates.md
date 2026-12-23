@@ -238,6 +238,15 @@ womöglich nichts. Deshalb einen Ordner als Wurzel nehmen. Trockenlauf vom
 13 auf 12:00 gesetzt, kein Tageswechsel; dazu 262 `file_time`. `--apply`
 ändert also 7.643 Dateien (#43).
 
+Nach `--apply` den Datei-Hash im Index nachtragen, sonst gilt eine korrigierte
+Datei nach einem Umzug im Explorer als neues Foto ohne Namen (#84). `exif_repair`
+und `exif_offset` tun das seit 23.12.2026 selbst, `exif_tz_fix` kennt den Index nicht:
+
+```bash
+python -m tools.backfill_file_hash            # Trockenlauf, zählt Abweichungen
+python -m tools.backfill_file_hash --apply    # schreibt file_sha256 in den Index
+```
+
 Reihenfolge: erst `--preview` auf Tag 306 vs. Original (`backfill_taken_at`),
 Index korrigieren, **dann** fehlende EXIF einfrieren. Umgekehrt würde eine
 Importnacht als „Messung“ in WhatsApp-fremde Kameradateien nicht landen

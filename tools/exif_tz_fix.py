@@ -31,7 +31,11 @@ Dateizeit bleibt, Gegenprobe auf den Zeitpunkt). Der `prev`-Eintrag der Notiz
 bleibt der urspruengliche -- unser eigener Fehler wird nicht zum
 "vorherigen Wert". Die Notiz bekommt `src=filename+mtime`.
 
-Der Index muss danach nicht nachgezogen werden: `taken_at` war und bleibt UTC.
+`taken_at` im Index muss danach nicht nachgezogen werden, es war und bleibt UTC.
+Der Datei-Hash schon: dieses Werkzeug arbeitet ohne Index, und die Bytes sind
+andere. Nach `--apply` deshalb `python -m tools.backfill_file_hash --apply`,
+sonst gilt eine korrigierte Datei nach einem Umzug ausserhalb von PhotoVault als
+neues Foto (#84; bis 23.12.2026 stand hier, der Index brauche nichts).
 
     python -m tools.exif_tz_fix /mnt/photo                    # Trockenlauf, zaehlen
     python -m tools.exif_tz_fix /mnt/photo --dry-run          # dasselbe, ausdruecklich
@@ -198,6 +202,9 @@ def run(roots: list[str], apply: bool = False, workers: int = 8,
     todo = tally.get(FIX, 0) + tally.get(NOON, 0)
     if not apply and todo:
         logger.info("Mit --apply werden diese %d Dateien geaendert.", todo)
+    if tally.get(DONE):
+        logger.info("Jetzt den Datei-Hash im Index nachtragen: "
+                    "python -m tools.backfill_file_hash --apply")
     return tally
 
 
