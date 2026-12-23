@@ -234,6 +234,14 @@ def apply_llm_env() -> None:
     """
     if llm_mode() == "ollama":
         return
+    from ingest.settings import chosen_mode
+
+    if (chosen_mode() in ("openai", "off")
+            and not (os.environ.get("PHOTOVAULT_LLM") or "").strip()
+            and not (os.environ.get("LITELLM_URL") or "").strip()):
+        # Im Wizard gewaehlt, und die Umgebung sagt nichts anderes. Die Vorgaben
+        # unten ueberstimmten die Wahl: aus "aus" wurde der Pool `local`.
+        return
     os.environ.setdefault("LITELLM_URL", DEFAULT_LITELLM_URL)
     os.environ.setdefault("PHOTOVAULT_CAPTION_MODEL", "local")
     os.environ.setdefault("PHOTOVAULT_EMBED_MODEL", "embedder")

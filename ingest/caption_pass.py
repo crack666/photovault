@@ -560,6 +560,10 @@ def main() -> None:
     from ingest.ollama_client import apply_llm_env
 
     apply_llm_env()
+    from ingest.ollama_client import caption_model
+
+    if not (args.exif_only or args.dry_run or caption_model()):
+        raise SystemExit("Beschreibungen sind im Setup ausgeschaltet, kein Modell gewaehlt.")
     from qdrant_client import QdrantClient
 
     client = QdrantClient(url=args.qdrant_url)

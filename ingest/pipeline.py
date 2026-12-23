@@ -309,7 +309,8 @@ class IngestPipeline:
             writer.client, self.config.collection)
         logger.info("Bildmodell: %s", model_key)
         scene = SceneTagger(self.config.model_dir, self.config.clip_threshold, model=model_key)
-        captioner = None if self.config.skip_caption else Captioner()
+        from ingest.ollama_client import caption_model
+        captioner = None if self.config.skip_caption or not caption_model() else Captioner()
         text_emb = TextEmbedder()
         # Lehnt das GPU-Tor Captions ab, wartet der Lauf, statt Fehler zu zaehlen.
         pause = GpuPause(self.job)
