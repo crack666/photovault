@@ -304,25 +304,24 @@ class QdrantWriter:
             return
 
         # Der Upsert ersetzt das ganze Payload -- ohne diesen Schritt loescht
-        # jeder erneute Lauf saemtliche Personen-Zuordnungen.
+        # jeder erneute Lauf saemtliche Personen-Zuordnungen. Scheitert das
+        # Nachsehen, scheitert das Schreiben: bis 23.12.2026 gab es dafuer nur
+        # eine Warnung ("they may be lost"), und die Namen waren weg.
         existing: dict[str, dict] = {}
-        try:
-            found = self.client.retrieve(
-                collection_name=self.faces_collection,
-                ids=[fid for fid, _, _ in prepared],
-                with_payload=list(self.FACE_PRESERVE),
-                with_vectors=False,
-            )
-            for point in found:
-                kept = {
-                    k: (point.payload or {}).get(k)
-                    for k in self.FACE_PRESERVE
-                    if (point.payload or {}).get(k)
-                }
-                if kept:
-                    existing[str(point.id)] = kept
-        except Exception as e:
-            logger.warning("Could not preload face labels, they may be lost: %s", e)
+        found = self.client.retrieve(
+            collection_name=self.faces_collection,
+            ids=[fid for fid, _, _ in prepared],
+            with_payload=list(self.FACE_PRESERVE),
+            with_vectors=False,
+        )
+        for point in found:
+            kept = {
+                k: (point.payload or {}).get(k)
+                for k in self.FACE_PRESERVE
+                if (point.payload or {}).get(k)
+            }
+            if kept:
+                existing[str(point.id)] = kept
 
         points = []
         for fid, vec, face in prepared:
