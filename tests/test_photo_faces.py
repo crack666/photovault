@@ -162,7 +162,7 @@ def test_video_crop_uses_the_frame_not_the_poster(monkeypatch):
     resp = faces_mod.face_crop("f1")
     assert resp.body == b"\xff\xd8"
     assert seen["ss"] == 1.7
-    assert seen["extra"] == "ss=1.7"
+    assert seen["extra"] == "frame=1.7"
     assert seen["image"] == "PIL"
     assert seen["box"] == [10, 20, 40, 60]
 

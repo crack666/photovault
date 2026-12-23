@@ -30,7 +30,7 @@ import sys
 from pathlib import Path
 
 from api.qdrant_util import FACES, PHOTOS, client
-from api.thumbs import CACHE_DIR, LEGACY_CACHE, get_thumb
+from api.thumbs import CACHE_DIR, LEGACY_CACHE, frame_extra, get_thumb
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +62,10 @@ def digest(path: str) -> str:
 #: anderer `pad` erzeugt einen anderen Schluessel; nur diesen einen koennen
 #: wir zuordnen, und nur diesen fordert die Oberflaeche.
 FACE_PAD = 0.35
+
+
+#: Steht in `gueltig`, wenn die Gesichter nicht zu Ende gelesen wurden.
+UNVOLLSTAENDIG = "unvollstaendig"
 
 
 def cache_soll(q, faces: str = FACES) -> tuple[list[tuple[str, list[str]]], set[str]]:
@@ -124,9 +128,10 @@ def cache_soll(q, faces: str = FACES) -> tuple[list[tuple[str, list[str]]], set[
                 with_vectors=False,
             )
         except Exception as e:
-            # Ohne Gesichter-Sammlung ist die Liste nur kuerzer. Der Bericht
-            # soll trotzdem laufen.
-            logger.debug("Gesichter nicht lesbar: %s", e)
+            # Der Bericht soll trotzdem laufen, aber was hier fehlt, ist keine
+            # Waise (`report`).
+            logger.warning("Gesichter nicht lesbar: %s", e)
+            gueltig.add(UNVOLLSTAENDIG)
             break
         for p in batch:
             pl = p.payload or {}
@@ -134,11 +139,11 @@ def cache_soll(q, faces: str = FACES) -> tuple[list[tuple[str, list[str]]], set[
             if not fp or not box or len(box) != 4:
                 continue
             # Ein Gesicht auf einem Video-Frame traegt den Zeitpunkt im
-            # Schluessel (`ss=`), sonst schnitte die Route das Poster an.
+            # Schluessel (`frame_extra`), sonst schnitte die Route das Poster an.
             # Ohne das hier zaehlte jeder solche Zuschnitt als Waise.
             extra = None
             if pl.get("frame_ss") is not None or is_video(fp):
-                extra = f"ss={float(pl.get('frame_ss') or 0.0)}"
+                extra = frame_extra(pl.get("frame_ss"))
             _, suchen = cache_keys(fp, box, FACE_PAD, pl.get("content_sha256"), extra=extra)
             gueltig.update(digest(k) for k in suchen)
         if offset is None:
@@ -202,6 +207,12 @@ def report(sizes) -> dict:
     print()
     print(f"{'px':>5} {'vorhanden':>10} {'MB':>8} {'fehlt':>7} {'doppelt':>8} "
           f"{'verwaist':>9} {'MB':>8}")
+    # Wer nicht weiss, was gilt, wirft nichts weg: ein Zeitablauf bei den
+    # Gesichtern machte bis 23.12.2026 jeden Zuschnitt zur Waise, ein leerer
+    # Index den ganzen Cache.
+    unklar = UNVOLLSTAENDIG in gueltig or not je_foto
+    if unklar:
+        print("Index leer oder nicht vollstaendig lesbar -- nichts gilt als verwaist.")
     zus = {"missing": {}, "orphans": {}, "dupes": {}, "bytes_orphan": 0,
            "bytes_used": 0, "avg": {}}
     doppelt_ges = 0
@@ -209,6 +220,8 @@ def report(sizes) -> dict:
         hier = da[s] | alt[s]        # neuer Ort gewinnt nicht, wir zaehlen nur
         z = zaehle(hier, je_foto, gueltig)
         gut, muell, fehlt, doppelt = z["gut"], z["muell"], z["fehlt"], z["doppelt"]
+        if unklar:
+            muell = {}
         b_gut = sum(v[1] for v in gut.values())
         b_muell = sum(v[1] for v in muell.values()) + sum(v[1] for v in doppelt.values())
         zus["missing"][s] = fehlt
@@ -440,7 +453,7 @@ def warm(zus, sizes, meldung: Meldung | None = None) -> int:
     while True:
         batch, offset = q.scroll(
             collection_name=PHOTOS, limit=512, offset=offset,
-            with_payload=["file_path", "content_sha256"], with_vectors=False,
+            with_payload=["file_path", "content_sha256", "poster_ss"], with_vectors=False,
         )
         for pt in batch:
             pl = pt.payload or {}
@@ -448,7 +461,7 @@ def warm(zus, sizes, meldung: Meldung | None = None) -> int:
             if fp:
                 h = pl.get("content_sha256")
                 schreib, _ = cache_keys(fp, None, 0.35, h)
-                nach_digest[digest(schreib)] = (fp, h)
+                nach_digest[digest(schreib)] = (fp, h, pl.get("poster_ss"))
         if offset is None:
             break
     todo = []
@@ -456,7 +469,7 @@ def warm(zus, sizes, meldung: Meldung | None = None) -> int:
         for d in zus["missing"][s]:
             treffer = nach_digest.get(d)
             if treffer:
-                todo.append((treffer[0], s, treffer[1]))
+                todo.append((treffer[0], s, *treffer[1:]))
     if not todo:
         print("Nichts zu tun -- alle Kacheln sind da.")
         return 0
@@ -464,9 +477,11 @@ def warm(zus, sizes, meldung: Meldung | None = None) -> int:
     print("ueber ein Netzlaufwerk ist das der langsame Teil.")
     meldung.phase("Kacheln", len(todo))
     fertig = 0
-    for i, (p, s, h) in enumerate(todo, 1):
+    for i, (p, s, h, ss) in enumerate(todo, 1):
         try:
-            get_thumb(p, size=s, content_hash=h)
+            # Ein Video zeigt den Frame, den der Ingest gewaehlt hat, nicht den
+            # festen Zeitpunkt bei zehn Prozent.
+            get_thumb(p, size=s, content_hash=h, poster_ss=ss)
             fertig += 1
         except Exception as e:
             logger.debug("%s (%s px): %s", p, s, e)
@@ -532,12 +547,13 @@ def warm_faces(sizes=(FACE_SIZE,), meldung: Meldung | None = None) -> int:
             h = pl.get("content_sha256")
             extra = None
             if pl.get("frame_ss") is not None or is_video(fp):
-                extra = f"ss={float(pl.get('frame_ss') or 0.0)}"
+                extra = frame_extra(pl.get("frame_ss"))
             schreib, suchen = cache_keys(fp, box, FACE_PAD, h, extra=extra)
+            ss = None if extra is None else float(pl.get("frame_ss") or 0.0)
             for s in sizes:
                 if any(digest(k) in da[s] for k in suchen):
                     continue
-                nach_datei[(fp, extra, h)].append((box, s))
+                nach_datei[(fp, ss, h)].append((box, s))
         if offset is None:
             break
 
@@ -550,20 +566,31 @@ def warm_faces(sizes=(FACE_SIZE,), meldung: Meldung | None = None) -> int:
     meldung.phase("Gesichter", fehlend)
 
     fertig = erledigt = 0
-    for i, ((fp, extra, h), posten) in enumerate(nach_datei.items(), 1):
+    for i, ((fp, ss, h), posten) in enumerate(nach_datei.items(), 1):
         bild = None
-        # Nur Standbilder lassen sich teilen. Ein Video-Frame haengt am
-        # Zeitpunkt, und den loest die Route selbst auf.
-        if extra is None:
-            try:
+        extra = None if ss is None else frame_extra(ss)
+        try:
+            if ss is not None:
+                # Der Frame, auf dem das Gesicht sitzt, wie in der Route.
+                # `get_thumb` allein nimmt das Poster.
+                from ingest.video import frame_image
+
+                bild = frame_image(fp, ss)
+            else:
                 from PIL import Image, ImageFile
 
                 ImageFile.LOAD_TRUNCATED_IMAGES = True
                 bild = Image.open(fp)
                 bild.load()
-            except Exception as e:
-                logger.debug("%s nicht lesbar: %s", fp, e)
-                bild = None
+        except Exception as e:
+            logger.debug("%s nicht lesbar: %s", fp, e)
+            bild = None
+            if ss is not None:
+                for _ in posten:
+                    meldung.fehlschlag(fp, e)
+                erledigt += len(posten)
+                meldung.schritt(erledigt)
+                continue
         for box, s in posten:
             try:
                 get_thumb(fp, size=s, box=box, pad=FACE_PAD, content_hash=h,

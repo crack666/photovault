@@ -178,6 +178,17 @@ def get_thumb(
     return data
 
 
+def frame_extra(frame_ss) -> str:
+    """Zusatz im Schluessel fuer den Zuschnitt aus einem Video-Frame.
+
+    Hiess bis 23.12.2026 `ss=`. Unter dem Namen legte `tools.thumbs --warm`
+    Zuschnitte aus dem Poster ab statt aus dem Frame: richtiger Kasten,
+    falsches Bild, und beim Benennen sah man jemand anderen. Der neue Name
+    laesst diese Kacheln verwaisen (`--prune` raeumt sie weg).
+    """
+    return f"frame={float(frame_ss or 0.0)}"
+
+
 def cache_keys(file_path: str, box=None, pad: float = 0.35,
                content_hash: str | None = None, extra: str | None = None) -> tuple[str, list[str]]:
     """(Schluessel zum Schreiben, Schluessel zum Suchen).
