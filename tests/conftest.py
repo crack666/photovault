@@ -40,6 +40,21 @@ def _eigene_einstellungen(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _eigener_kachel_cache(monkeypatch, tmp_path):
+    """Vorschaubilder aus Tests landen nicht im Cache dieser Installation.
+
+    Bis 24.12.2026 legte jeder Testlauf einige Kacheln unter
+    `~/.cache/photovault-thumbs` ab, denn der Ort steht beim Import fest (#90).
+    """
+    import api.thumbs
+    import tools.thumbs
+
+    for modul in (api.thumbs, tools.thumbs):
+        monkeypatch.setattr(modul, "CACHE_DIR", tmp_path / "kachel-cache")
+        monkeypatch.setattr(modul, "LEGACY_CACHE", tmp_path / "kachel-cache")
+
+
+@pytest.fixture(autouse=True)
 def _bildraum_neu_zaehlen():
     """Welcher Bildraum gilt, merkt sich `image_space` 60 s -- ueber Tests hinweg."""
     from ingest import image_space
