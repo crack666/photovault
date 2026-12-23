@@ -72,7 +72,11 @@ def _at_path(client, photos: str, path: str):
         collection_name=photos, ids=[point_id_for(photo_id_for(path))],
         with_payload=True, with_vectors=False,
     )
-    return got[0] if got else None
+    # Nur, wenn dort nicht laengst ein anderes Foto gemeint ist: die Kennung
+    # eines verschobenen Fotos ist weiter die seines ersten Pfads.
+    if got and (got[0].payload or {}).get("file_path") in (None, "", path):
+        return got[0]
+    return None
 
 
 def migrate_photo(client, *, old_path: str, new_path: str, folder_name: str | None,
@@ -165,11 +169,14 @@ def orphaned_by_content(client, photos: str = _PHOTOS, exists=None) -> dict[str,
     while True:
         batch, offset = client.scroll(
             collection_name=photos, limit=1024, offset=offset,
-            with_payload=["file_path", "content_sha256"], with_vectors=False,
+            with_payload=["file_path", "content_sha256", "file_sha256"], with_vectors=False,
         )
         for p in batch:
             pl = p.payload or {}
-            h, fp = pl.get("content_sha256"), pl.get("file_path")
+            # `file_sha256` steht da, wo PhotoVault die Datei selbst geaendert
+            # hat (EXIF); `content_sha256` ist der Stand beim Einlesen.
+            h = pl.get("file_sha256") or pl.get("content_sha256")
+            fp = pl.get("file_path")
             if not h or not fp or exists(fp):
                 continue
             out.setdefault(h, []).append(p)

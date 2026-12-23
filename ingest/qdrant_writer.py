@@ -255,11 +255,10 @@ class QdrantWriter:
         trashed = getattr(record, "trashed_at", None)
         if trashed:
             payload["trashed_at"] = trashed
-        self.client.upsert(
-            collection_name=self.collection,
-            points=[PointStruct(id=point_id, vector=vectors, payload=payload)],
-            wait=True,
-        )
+        # Der Foto-Punkt zuletzt: an ihm erkennt `--resume`, dass ein Foto fertig
+        # ist. Stand er vor den Gesichtern im Index und der Lauf brach
+        # dazwischen ab, fehlten sie fuer immer, ohne dass es jemand merkte.
+        self.upsert_faces(record)
         if side is not None:
             from ingest import image_space
 
@@ -269,7 +268,11 @@ class QdrantWriter:
             image_space.write(self.client, side, [(point_id, record.clip_embedding, {
                 "kind": payload["kind"], "scene_tags": list(record.scene_tags or []),
             })])
-        self.upsert_faces(record)
+        self.client.upsert(
+            collection_name=self.collection,
+            points=[PointStruct(id=point_id, vector=vectors, payload=payload)],
+            wait=True,
+        )
 
     def _clip_vector(self, point_id: str) -> list[float] | None:
         try:
