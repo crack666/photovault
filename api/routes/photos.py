@@ -21,6 +21,7 @@ from api.qdrant_util import FACES, PHOTOS, client, visible
 from api.thumbs import drop_cached, make_thumb
 from ingest.captioner import unwrap_caption
 from ingest.reembed import apply_annotations, rebuild_text_vectors
+from ingest.spaces import outside_library
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -747,6 +748,8 @@ def relocate(req: RelocateRequest) -> dict:
 
     q = client()
     if req.dest_parent:
+        if (reason := outside_library(req.dest_parent)):
+            raise HTTPException(403, reason)
         parent = Path(req.dest_parent)
     else:
         # Das Bibliotheksziel steht neben dem Dump, nicht darin -- unter
