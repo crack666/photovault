@@ -14,6 +14,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from api.archive import source_unavailable
 from api.qdrant_util import FACES, PHOTOS, TRASH_KEY, client
 from api.thumbs import drop_cached
 from ingest import image_space
@@ -146,6 +147,11 @@ def empty_trash(req: EmptyTrashRequest) -> dict:
       ist -- und das ist der Unterschied zwischen einem Fehler und einem
       Raetsel.
 
+    Was sich nicht loeschen liess, bleibt im Papierkorb und im Index und steht
+    unter `failed`. Bis 23.12.2026 verschwand der Punkt samt Namen und
+    Gesichtern auch dann, wenn die Datei liegen blieb -- bei nur lesend
+    eingebundenem Ordner, und bei abgehaengtem NAS fuer den ganzen Papierkorb.
+
     Was die beiden mittleren Schranken aussortiert haben, steht als
     `skipped` und `outside` in der Antwort: stillschweigend weniger zu
     loeschen als verlangt waere genauso schlecht wie zu viel.
@@ -212,20 +218,35 @@ def empty_trash(req: EmptyTrashRequest) -> dict:
     record = TRASH_LOG / f"deleted-{int(datetime.now(timezone.utc).timestamp())}.log"
     deleted_files = 0
     failed: list[dict] = []
-    with record.open("w", encoding="utf-8") as log:
+    done = []
+    # Anhaengen: zwei Laeufe in derselben Sekunde teilen sich den Namen, und
+    # mit "w" war das erste Protokoll weg.
+    with record.open("a", encoding="utf-8") as log:
         for point in found:
             payload = point.payload or {}
             path = payload.get("file_path") or ""
             log.write(f"{point.id}\t{path}\t{payload.get('caption_de') or ''}\n")
+            log.flush()  # vor dem Loeschen auf der Platte, nicht danach
             if not path:
+                done.append(point)
                 continue
             try:
                 Path(path).unlink()
                 deleted_files += 1
+                done.append(point)
             except FileNotFoundError:
+                reason = source_unavailable(path)
+                if reason:
+                    failed.append({"path": path, "error": reason})
+                    continue
                 deleted_files += 1  # schon weg zaehlt als erledigt
+                done.append(point)
             except Exception as e:
                 failed.append({"path": path, "error": str(e)})
+
+    found = done
+    if not found:
+        return {**leer, "failed": failed, "log": str(record)}
 
     photo_hashes = [(p.payload or {}).get("photo_id") for p in found]
     try:

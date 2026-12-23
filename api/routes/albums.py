@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from api.qdrant_util import PHOTOS, client, visible
 from ingest.folder_parser import album_dir
 from ingest.relocate import album_name_ok, plan_album_rename, rename_album
-from ingest.spaces import photo_root
+from ingest.spaces import outside_library, photo_root
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -94,6 +94,8 @@ def list_albums(limit: int = 400) -> dict:
 
 @router.post("/rename")
 def rename(req: RenameRequest) -> dict:
+    if (reason := outside_library(req.path, allow_root=False)):
+        raise HTTPException(403, reason)
     try:
         album_name_ok(req.new_name)
         src = Path(req.path)
