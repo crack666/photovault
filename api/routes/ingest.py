@@ -67,7 +67,7 @@ def get_stats() -> dict:
 #: Was fehlt, was das bedeutet, und was es behebt. Reihenfolge = Wichtigkeit.
 _GAPS = (
     ("text", "Freitextsuche findet sie nicht",
-     "Text-Vektoren neu bauen — braucht Ollama"),
+     "Text-Vektoren neu bauen — braucht das Embedding-Modell (LiteLLM oder Ollama)"),
     # Der Hinweis lautete "Datei prüfen: meist beschädigt oder nicht lesbar".
     # An den 59 Fällen dieses Bestands nachgemessen war das falsch, und die
     # falsche Richtung: 56 Dateien lagen zu 98–100 % vor (es fehlten 0–73

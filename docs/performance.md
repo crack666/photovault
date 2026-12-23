@@ -3,6 +3,11 @@
 > Gemessen am 23.08.2026 gegen `\\192.0.2.10\photo\Fotos` (2162 Fotos,
 > 2,9 GB) auf crackdesk: RTX 5090, WSL2, Qdrant und Ollama in Docker.
 > Alle Zahlen mit `--skip-caption` — dem 50k-Hot-Path.
+>
+> Alles zu Ollama in diesem Dokument (Slots, `num_ctx`, `ollama ps`,
+> `ollama stop`) stammt aus der Zeit vor dem 23.12.2026. Seitdem rechnet auf
+> crackdesk llama-server hinter LiteLLM; Captions sind damit noch nicht
+> gemessen. Für Installationen mit Ollama gilt es weiter.
 
 Das NFR aus [spec.md](spec.md) verlangt **50 000 Fotos in unter 2 Stunden**,
 also 6,9 Fotos/s. Die erste Messung lag bei 0,86.

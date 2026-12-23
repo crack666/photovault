@@ -295,7 +295,7 @@ class TestIndexZustand:
 
     def test_fehlende_textvektoren_kommen_mit_grund_und_abhilfe(self, qdrant):
         """Der Punkt der Route: die Zahl allein sagt niemandem etwas. Erst
-        „findet sie nicht" plus „braucht Ollama" ist eine Auskunft."""
+        „findet sie nicht" plus „braucht das Embedding-Modell" ist eine Auskunft."""
         qdrant(total=100, vectors={"text": 60})
         luecke = ingest_route.index_state()["gaps"][0]
         assert luecke["vector"] == "text"
