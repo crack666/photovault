@@ -231,6 +231,15 @@ class IngestPipeline:
         self.progress.phase = "scan"
         with t.stage("scan"):
             files = scanner.scan()
+        for backup in scanner.unfinished:
+            # Ein frueherer Lauf starb mitten im EXIF-Schreiben. Vor dem
+            # Einlesen heilen, sonst kaeme das halbe Bild in den Index.
+            from ingest.exif_writer import recover
+
+            try:
+                recover(backup)
+            except OSError as e:
+                logger.warning("Kopie nicht zurueckspielbar: %s (%s)", backup, e)
         found = len(files)
 
         if self.config.include:

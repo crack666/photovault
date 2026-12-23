@@ -36,6 +36,7 @@ import logging
 import os
 import re
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +103,105 @@ def _safe_dump(exif: dict) -> bytes:
             raise
     assert last is not None
     raise last
+
+
+#: Endung der Kopie, die waehrend des Schreibens neben der Datei liegt.
+BACKUP_SUFFIX = ".photovault-sicherung"
+
+
+def backup_path(file_path: str) -> Path:
+    p = Path(file_path)
+    return p.with_name(f".{p.name}{BACKUP_SUFFIX}")
+
+
+def _write_bytes(path: str | Path, data: bytes, mode: str) -> None:
+    with open(path, mode) as fh:
+        fh.write(data)
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
+def _write_backup(path: Path, data: bytes, mtime: float) -> None:
+    _write_bytes(path, data, "wb")
+    os.utime(path, (mtime, mtime))
+
+
+def _insert(exif: dict, file_path: str) -> None:
+    """`piexif.insert`, ohne dass ein Abbruch das Original kostet.
+
+    `piexif` oeffnet die Datei mit `wb+` und schreibt sie ganz neu: Platte
+    voll, NAS weg oder SIGTERM in diesem Moment, und vom Foto ist eine Haelfte
+    uebrig. Deshalb liegt solange eine Kopie daneben. Nicht Tmp-Datei plus
+    `os.replace`: das waere eine neue Datei mit neuer Erstellzeit, und die kann
+    unter Linux niemand zuruecksetzen (`ingest/filetimes.py`).
+    """
+    import piexif
+
+    recover(backup_path(file_path))
+    block = _safe_dump(exif)
+    backup = backup_path(file_path)
+    with open(file_path, "rb") as fh:
+        original = fh.read()
+    mtime = os.stat(file_path).st_mtime
+    try:
+        _write_backup(backup, original, mtime)
+    except BaseException:
+        backup.unlink(missing_ok=True)
+        raise
+    try:
+        piexif.insert(block, file_path)
+    except BaseException:
+        # Auch SystemExit: "Beenden" auf der Jobs-Seite schickt SIGTERM.
+        # Gelingt das nicht, bleibt die Kopie liegen und `recover` holt es nach.
+        _write_bytes(file_path, original, "r+b")
+        os.truncate(file_path, len(original))
+        os.utime(file_path, (mtime, mtime))
+        backup.unlink(missing_ok=True)
+        raise
+    backup.unlink(missing_ok=True)
+
+
+def _tail(path: str | Path, n: int = 64) -> bytes:
+    with open(path, "rb") as fh:
+        fh.seek(0, os.SEEK_END)
+        fh.seek(max(0, fh.tell() - n))
+        return fh.read()
+
+
+def recover(backup: str | Path) -> bool:
+    """Eine liegengebliebene Kopie aufloesen; True, wenn sie gebraucht wurde.
+
+    Zurueckgespielt wird nur ueber eine abgeschnittene Datei. EXIF steht vorn,
+    das Ende bleibt beim Schreiben gleich: stimmt es ueberein, war der
+    Schreibvorgang fertig. Endet die Datei sonst ordentlich, hat sie inzwischen
+    jemand anders bearbeitet -- auch dann gilt sie.
+    """
+    backup = Path(backup)
+    if not backup.is_file():
+        return False
+    target = backup.with_name(backup.name[1:].removesuffix(BACKUP_SUFFIX))
+    if not target.is_file():
+        logger.warning("Kopie ohne Original, bleibt liegen: %s", backup)
+        return False
+    end, was = _tail(target), _tail(backup)
+    if b"\xff\xd9" not in was:
+        # Selbst nicht vollstaendig: der Abbruch kam beim Kopieren, das
+        # Original war da noch unberuehrt. Ein schon vorher abgeschnittenes
+        # Foto sieht genauso aus -- dann zaehlt, welche Datei laenger ist.
+        if target.stat().st_size >= backup.stat().st_size:
+            backup.unlink()
+            return False
+    elif end == was or b"\xff\xd9" in end:
+        backup.unlink()
+        return False
+    mtime = backup.stat().st_mtime
+    data = backup.read_bytes()
+    _write_bytes(target, data, "r+b")
+    os.truncate(target, len(data))
+    os.utime(target, (mtime, mtime))
+    backup.unlink()
+    logger.warning("Abgebrochenes EXIF-Schreiben zurueckgenommen: %s", target)
+    return True
 
 
 def _fmt(dt: datetime) -> str:
@@ -304,8 +404,6 @@ def write_capture_time(
     Gibt zurueck, was passiert ist (oder passieren wuerde); schreibt bei
     `dry_run` nichts.
     """
-    from pathlib import Path
-
     import piexif
 
     local = local_stamp(when)
@@ -379,7 +477,7 @@ def write_capture_time(
         return result
 
     try:
-        piexif.insert(_safe_dump(exif), file_path)
+        _insert(exif, file_path)
     except Exception as e:
         raise ExifWriteError(f"{file_path}: {e}") from e
 
@@ -479,8 +577,6 @@ def write_caption(
     `UserComment` bekommt nur die Herkunft (`cap=llm`), nicht den Satz.
     Eine vorhandene Datumsnotiz (`src=filename`) bleibt stehen.
     """
-    from pathlib import Path
-
     import piexif
 
     caption = (caption or "").strip()
@@ -534,7 +630,7 @@ def write_caption(
         return result
 
     try:
-        piexif.insert(_safe_dump(exif), file_path)
+        _insert(exif, file_path)
     except Exception as e:
         raise ExifWriteError(f"{file_path}: {e}") from e
 
