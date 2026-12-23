@@ -1,13 +1,15 @@
 """FastAPI Application."""
 from __future__ import annotations
 
+import ipaddress
 import logging
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from api.routes import (
@@ -45,6 +47,43 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+#: Endungen, die es nur im eigenen Netz gibt (dazu Tailscale).
+_LOCAL_SUFFIXES = (".localhost", ".local", ".lan", ".internal", ".home.arpa", ".home",
+                   ".ts.net")
+
+
+def host_allowed(header: str) -> bool:
+    """Wurde PhotoVault unter einer Adresse des eigenen Netzes angesprochen?
+
+    Es gibt keine Anmeldung, die Grenze ist das Netz. Eine fremde Webseite kann
+    ihren eigenen Namen aber auf 127.0.0.1 zeigen lassen; fuer den Browser ist
+    das dann dieselbe Seite, und sie liest Fotos und leert den Papierkorb.
+    Verraten wird sie vom Namen im Host-Kopf. Erlaubt: IP-Adressen, Namen ohne
+    Punkt, die ueblichen Heimnetz-Endungen und was `PHOTOVAULT_HOSTS` nennt.
+    """
+    host = header.strip().lower()
+    host = host[1:].split("]")[0] if host.startswith("[") else host.rsplit(":", 1)[0]
+    host = host.rstrip(".")
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        pass
+    if "." not in host or host.endswith(_LOCAL_SUFFIXES):
+        return True
+    extra = os.environ.get("PHOTOVAULT_HOSTS", "").lower().split(",")
+    return host in {h.strip() for h in extra}
+
+
+@app.middleware("http")
+async def only_known_hosts(request: Request, call_next):
+    host = request.headers.get("host", "")
+    if not host_allowed(host):
+        return JSONResponse({"detail": f"Unbekannte Adresse {host!r}. Eigene Domain? "
+                                       "In PHOTOVAULT_HOSTS eintragen."}, status_code=403)
+    return await call_next(request)
+
+
 app.include_router(search.router, prefix="/api/search", tags=["search"])
 app.include_router(sources.router, prefix="/api/sources", tags=["sources"])
 app.include_router(persons.router, prefix="/api/persons", tags=["persons"])

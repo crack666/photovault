@@ -287,6 +287,11 @@ Namen und alle Gesichtsvektoren. Wie weit die Adresse reicht, hängt vom Start a
   `127.0.0.1` (`API_HOST`). Von einem anderen Gerät geht es dann über
   Tailscale (unten).
 
+PhotoVault antwortet nur unter Adressen des eigenen Netzes: IP, Rechnername,
+`.local`, `.lan`, `.ts.net` und ähnliche (seit 23.12.2026). So kann
+keine fremde Webseite über den Browser zugreifen. Wer eine eigene Domain davorhängt
+oder den vollen Namen aus dem Router benutzt, trägt ihn in `PHOTOVAULT_HOSTS` ein (mehrere mit Komma), sonst kommt ein 403.
+
 Mit [Tailscale](https://tailscale.com) wird es ohne Portfreigabe im eigenen
 Netz erreichbar, und die Zugangskontrolle übernimmt Tailscale:
 
