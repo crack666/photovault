@@ -767,6 +767,25 @@ def move_faces(req: MoveFacesRequest) -> dict:
     }
 
 
+def _renamed(payload: dict, old_id: str, old_name: str, new_id: str,
+             name: str) -> tuple[list[str], list[str]]:
+    """`person_ids` und `person_names` eines Fotos nach dem Umbenennen.
+
+    Beide Listen laufen parallel (`sync_photo_persons`), also zaehlt die ID.
+    Ueber den Namen ersetzt, blieb eine andere Schreibweise ("max berg") am
+    Foto stehen, und es zeigte denselben Menschen unter zwei Namen.
+    """
+    ids = list(payload.get("person_ids") or [])
+    names = list(payload.get("person_names") or [])
+    if len(ids) == len(names):
+        pairs = {new_id if i == old_id else i: name if i in (old_id, new_id) else n
+                 for i, n in zip(ids, names)}
+        return sorted(pairs), [pairs[i] for i in sorted(pairs)]
+    names = [name if x == old_name else x for x in names]
+    return (list(dict.fromkeys(new_id if x == old_id else x for x in ids)),
+            list(dict.fromkeys([*names, name])))
+
+
 @router.post("/{person_id}/rename")
 def rename_person(person_id: str, req: RenameRequest) -> dict:
     """Person umbenennen -- inklusive der Namen an den Fotos und ihrer Text-Vektoren."""
@@ -780,23 +799,16 @@ def rename_person(person_id: str, req: RenameRequest) -> dict:
     old_name = (faces[0].payload or {}).get("person_name") or person_id
     new_id = person_id_from_name(name)
 
-    q.set_payload(
-        collection_name=FACES,
-        payload={"person_id": new_id, "person_name": name},
-        points=[p.id for p in faces],
-        wait=True,
-    )
+    # Erst die Fotos, zuletzt die Gesichter: nach ihnen fragt ein zweiter
+    # Versuch. Andersherum fand er nach einem Abbruch unter dem alten Namen
+    # nichts mehr, und die uebrigen Fotos behielten ihn fuer immer.
     touched = []
     for photo in _photos_of_person(q, person_id, with_trash=True):
         payload = photo.payload or {}
-        ids = [new_id if x == person_id else x for x in (payload.get("person_ids") or [])]
-        names = [name if x == old_name else x for x in (payload.get("person_names") or [])]
-        if name not in names:
-            names.append(name)
+        ids, names = _renamed(payload, person_id, old_name, new_id, name)
         q.set_payload(
             collection_name=PHOTOS,
-            payload={"person_ids": list(dict.fromkeys(ids)),
-                     "person_names": list(dict.fromkeys(names))},
+            payload={"person_ids": ids, "person_names": names},
             points=[photo.id], wait=True,
         )
         touched.append(str(photo.id))
@@ -804,6 +816,12 @@ def rename_person(person_id: str, req: RenameRequest) -> dict:
 
     if new_id != person_id:
         person_meta.rename(q, person_id, new_id)
+    q.set_payload(
+        collection_name=FACES,
+        payload={"person_id": new_id, "person_name": name},
+        points=[p.id for p in faces],
+        wait=True,
+    )
     invalidate_clusters()
     invalidate_people()
     stats = rebuild_text_vectors(q, touched, collection=PHOTOS) if touched else {}
@@ -868,7 +886,15 @@ def _assign(person_id: str, person_name: str, face_ids: list[str]) -> int:
         for face in faces
         if (face.payload or {}).get("photo_id")
     ]
-    touched = sync_photo_persons(q, photo_ids) if person_id != SKIP_ID else []
+    if person_id == SKIP_ID:
+        # Ohne Namen vorher aendert Ueberspringen am Foto nichts, und eine
+        # Gruppe hat tausend Gesichter. Trug eines einen, muss er dort weg.
+        photo_ids = [
+            (f.payload or {}).get("photo_id") for f in faces
+            if (f.payload or {}).get("photo_id")
+            and not str((f.payload or {}).get("person_id") or "_").startswith("_")
+        ]
+    touched = sync_photo_persons(q, photo_ids)
     # Aus "fuenf Maenner" werden jetzt Namen -- der Text-Vektor muss das
     # mitbekommen. Kostet ~130 ms pro Foto, kein neuer Vision-Durchlauf.
     if touched:
