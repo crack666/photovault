@@ -108,9 +108,9 @@ class FolderParser:
             result["folder_name"] = folder_json.get("location") or path.parent.name
             result["folder_type"] = folder_json.get("type", "unknown")
             result["people"] = folder_json.get("people", [])
-            dr = folder_json.get("date_range", {})
-            if dr.get("start"):
-                result["date_hint"] = dr["start"][:4]
+            dr = folder_json.get("date_range")
+            if isinstance(dr, dict) and dr.get("start"):
+                result["date_hint"] = str(dr["start"])[:4]
                 result["date_hint_source"] = "folder_json"
             if folder_json.get("location"):
                 result["location_hint"] = folder_json["location"]
@@ -172,10 +172,13 @@ class FolderParser:
         for parent in [path.parent, path.parent.parent, path.parent.parent.parent]:
             jp = parent / "_photovault.json"
             try:
-                with open(jp) as f:
-                    return json.load(f)
+                with open(jp, encoding="utf-8-sig") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    return data
+                logger.warning("_photovault.json in %s ist kein Objekt, wird ignoriert", parent)
             except FileNotFoundError:
                 continue
-            except (json.JSONDecodeError, OSError) as e:
+            except (ValueError, OSError) as e:
                 logger.warning("Cannot read _photovault.json in %s: %s", parent, e)
         return None
