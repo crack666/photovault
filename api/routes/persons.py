@@ -368,10 +368,13 @@ def _faces_of_person(q, person_id: str) -> list:
     return _scroll_faces(q, filt, limit=20000)
 
 
-def _photos_of_person(q, person_id: str) -> list:
-    filt = visible(
-        Filter(must=[FieldCondition(key="person_ids", match=MatchValue(value=person_id))])
-    )
+def _photos_of_person(q, person_id: str, *, with_trash: bool = False) -> list:
+    """`with_trash` fuer Indexpflege: Ansichten ueberspringen den Papierkorb,
+    ein Umbenennen darf es nicht -- sonst traegt ein gerettetes Foto eine
+    Person, die es nicht mehr gibt."""
+    filt = Filter(must=[FieldCondition(key="person_ids", match=MatchValue(value=person_id))])
+    if not with_trash:
+        filt = visible(filt)
     out, offset = [], None
     while True:
         batch, offset = q.scroll(
@@ -784,7 +787,7 @@ def rename_person(person_id: str, req: RenameRequest) -> dict:
         wait=True,
     )
     touched = []
-    for photo in _photos_of_person(q, person_id):
+    for photo in _photos_of_person(q, person_id, with_trash=True):
         payload = photo.payload or {}
         ids = [new_id if x == person_id else x for x in (payload.get("person_ids") or [])]
         names = [name if x == old_name else x for x in (payload.get("person_names") or [])]

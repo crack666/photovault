@@ -51,6 +51,36 @@ def why_unavailable(file_path: str | None = None) -> str | None:
         return f"{root}: {e}"
 
 
+def source_unavailable(file_path: str) -> str | None:
+    """Fehlt die Datei, oder fehlt der ganze Ordner, unter dem sie liegt?
+
+    Die gemeinsame Wurzel genuegt als Antwort nicht: im Docker-Verbund ist sie
+    `/host`, und die ist auch da, wenn die NAS-Freigabe darunter es nicht ist.
+    Deshalb zusaetzlich die Quelle, zu der die Datei gehoert -- fehlt sie oder
+    ist sie leer, ist sie nicht eingebunden.
+    """
+    reason = why_unavailable(file_path)
+    if reason:
+        return reason
+    from ingest.scanner import load_sources
+    from ingest.spaces import sources_file
+
+    try:
+        include, _ = load_sources(sources_file())
+    except (OSError, ValueError):
+        return None
+    for src in include:
+        if not under_root(file_path, src):
+            continue
+        try:
+            if next(Path(src).iterdir(), None) is not None:
+                continue
+        except OSError:
+            pass
+        return f"{src} ist nicht erreichbar oder leer"
+    return None
+
+
 def media_http_error(exc: BaseException, path: str | None = None) -> HTTPException:
     """404/503/500 fuer Bildrouten — immer `no-store`.
 

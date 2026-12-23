@@ -23,7 +23,8 @@ import os
 from collections import Counter
 from pathlib import Path
 
-from ingest.identity import point_id_for_path
+from api.archive import source_unavailable
+from ingest.relocate import _at_path
 
 logger = logging.getLogger(__name__)
 
@@ -64,9 +65,7 @@ def classify(client, collection: str, path: str, point_id: str) -> str:
     dest = counterpart_path(path)
     if dest is None:
         return "gone"
-    new_id = point_id_for_path(str(dest))
-    found = client.retrieve(collection_name=collection, ids=[new_id], with_payload=False)
-    if found:
+    if _at_path(client, collection, str(dest)) is not None:
         return "duplicate"
     return "migrate"
 
@@ -87,6 +86,11 @@ def collect(client, collection: str) -> dict[str, list]:
             if Path(path).is_file():
                 buckets["live"] += 1
                 continue
+            # Ein abgehaengtes NAS sieht aus wie tausend geloeschte Fotos, und
+            # `--apply` nahm sie samt Namen aus dem Index.
+            reason = source_unavailable(path)
+            if reason:
+                raise SystemExit(f"Abbruch, nichts geaendert: {reason}")
             kind = classify(client, collection, path, str(point.id))
             dest = counterpart_path(path)
             buckets[kind].append({
