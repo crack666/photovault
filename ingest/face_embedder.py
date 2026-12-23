@@ -155,10 +155,14 @@ class FaceEmbedder:
         Die BGR-Konvertierung kopiert bei einem 12-MP-Foto rund 36 MB. Im
         Fliessband erledigt das der Reader-Pool und reicht `bgr` durch --
         sonst haengt diese CPU-Arbeit am GPU-Thread und bremst ihn aus.
+
+        Scheitert die Erkennung, steht der Grund in `error`: "kein Gesicht" und
+        "nicht nachgesehen" sahen bis 23.12.2026 gleich aus, und das Foto galt
+        als fertig. Laedt schon das Modell nicht, kommt das als Ausnahme.
         """
         result = {"count": 0, "primary_embedding": None, "boxes": [], "faces": []}
+        self._ensure_loaded()
         try:
-            self._ensure_loaded()
             if bgr is None:
                 bgr = _to_bgr(image) if image is not None else _load_bgr(file_path)
             img_bgr = bgr
@@ -197,6 +201,7 @@ class FaceEmbedder:
             result["primary_embedding"] = parsed[0]["embedding"]
         except Exception as e:
             logger.warning("Face processing failed for %s: %s", file_path, e)
+            result["error"] = f"{type(e).__name__}: {e}"
         return result
 
 

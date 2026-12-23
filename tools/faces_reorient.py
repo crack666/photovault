@@ -247,7 +247,11 @@ def plan_photo(client, embedder, point, faces_collection: str = "faces",
 
     photo_id = uid_of(payload)
     old = old_faces(client, faces_collection, photo_id)
-    detected = embedder.process(path).get("faces") or []
+    found = embedder.process(path)
+    if found.get("error"):
+        # Sonst stuende im Plan "null neue Gesichter", und `--apply` loeschte die alten.
+        return "Erkennung gescheitert", None
+    detected = found.get("faces") or []
     plan = Plan(point_id=point.id, photo_id=photo_id, path=path, orientation=orientation,
                 content_sha256=payload.get("content_sha256"))
     plan.new_faces = [dict(f) for f in detected]

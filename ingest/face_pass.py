@@ -155,6 +155,10 @@ def detect_on_frames(embedder, file_path: str, frames) -> list[dict]:
     found: list[dict] = []
     for ss, image in frames:
         result = embedder.process(file_path, image=image)
+        if result.get("error"):
+            # Nicht als "gescannt, niemand drauf" stempeln: der naechste Lauf
+            # soll den Clip wieder ansehen.
+            raise RuntimeError(result["error"])
         for face in result.get("faces") or []:
             row = dict(face)
             row["frame_ss"] = ss
@@ -313,12 +317,17 @@ def run(
         "Fließband: %d Leser, ffmpeg-Pool %d — GPU ein Thread",
         io_workers, ffmpeg_workers,
     )
-    _run_piped(
-        photos, embedder=embedder, writer=writer, matcher=matcher,
-        client=client, collection=collection, stats=stats, job=job,
-        io_workers=io_workers, ffmpeg_workers=ffmpeg_workers, started=started,
-        kind=kind,
-    )
+    try:
+        _run_piped(
+            photos, embedder=embedder, writer=writer, matcher=matcher,
+            client=client, collection=collection, stats=stats, job=job,
+            io_workers=io_workers, ffmpeg_workers=ffmpeg_workers, started=started,
+            kind=kind,
+        )
+    except Exception as e:
+        if job:
+            job.finish("error", phase=str(e)[:200], processed=stats["processed"], errors=1)
+        raise
     if job:
         job.finish(
             "done" if not (stats["failed"] or stats["unreadable"]) else "done-with-errors",
@@ -408,9 +417,6 @@ def _run_piped(
                 progress(photo)
 
     def gpu() -> None:
-        ensure = getattr(embedder, "_ensure_loaded", None)
-        if callable(ensure):
-            ensure()
         finished = 0
         while finished < io_workers:
             item = to_gpu.get()
@@ -449,6 +455,12 @@ def _run_piped(
             bump("processed")
             bump("faces", len(faces))
             progress(photo)
+
+    # Vor den Faeden, nicht im GPU-Faden: laedt das Modell nicht, starb der dort,
+    # und die Leser warteten fuer immer auf Platz in der Queue.
+    ensure = getattr(embedder, "_ensure_loaded", None)
+    if callable(ensure):
+        ensure()
 
     with ThreadPoolExecutor(max_workers=ffmpeg_workers, thread_name_prefix="ff") as ffmpeg_pool:
         readers = [threading.Thread(target=reader, name=f"read-{i}", daemon=True)
