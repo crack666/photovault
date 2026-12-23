@@ -110,18 +110,21 @@ def _preload_cuda_libs() -> None:
 
 
 class FaceEmbedder:
-    def __init__(self, model_dir: str = "/models"):
+    def __init__(self, model_dir: str = "/models", cpu: bool = False):
+        """`cpu`: nur auf dem Prozessor rechnen, fuer Laeufe ohne GPU-Tor."""
+        self._cpu = cpu
         self._app = None
         self._model_dir = model_dir
 
     def _ensure_loaded(self):
         if self._app is None:
-            _preload_cuda_libs()
+            if not self._cpu:
+                _preload_cuda_libs()
             import onnxruntime as ort
             from insightface.app import FaceAnalysis
 
             available = ort.get_available_providers()
-            if "CUDAExecutionProvider" not in available:
+            if not self._cpu and "CUDAExecutionProvider" not in available:
                 logger.warning(
                     "onnxruntime has no CUDA provider (%s) -- face detection will run on "
                     "the CPU at roughly 860 ms/photo instead of ~30 ms. "
@@ -139,9 +142,10 @@ class FaceEmbedder:
                 name="buffalo_l",
                 root=self._model_dir,
                 allowed_modules=["detection", "recognition"],
-                providers=["CUDAExecutionProvider", "CPUExecutionProvider"],
+                providers=["CPUExecutionProvider"] if self._cpu
+                else ["CUDAExecutionProvider", "CPUExecutionProvider"],
             )
-            self._app.prepare(ctx_id=0, det_size=(640, 640))
+            self._app.prepare(ctx_id=-1 if self._cpu else 0, det_size=(640, 640))
             active = getattr(self._app.models.get("detection"), "session", None)
             if active is not None:
                 logger.info("insightface loaded, providers: %s", active.get_providers())

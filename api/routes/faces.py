@@ -25,7 +25,7 @@ from qdrant_client.models import (
 
 from api.archive import media_http_error
 from api.qdrant_util import FACES, PHOTOS, client
-from api.thumbs import frame_extra, get_thumb
+from api.thumbs import face_thumb
 from ingest.face_matcher import MATCH_THRESHOLD
 
 logger = logging.getLogger(__name__)
@@ -57,21 +57,8 @@ def face_crop(face_id: str, pad: float = 0.35, size: int = 320):
     try:
         # Ueber den Thumbnail-Cache: beim Labeling wird derselbe Ausschnitt
         # immer wieder angefordert, und die Originale liegen auf dem NAS.
-        image = None
-        extra = None
-        from ingest.media import is_video
-
-        if is_video(path) or payload.get("frame_ss") is not None:
-            # Sonst schneidet get_thumb das Poster (10 %), und ein Gesicht
-            # aus der Mitte oder vom Ende des Clips sitzt auf dem falschen Bild.
-            from ingest.video import frame_image
-
-            ss = float(payload.get("frame_ss") or 0.0)
-            extra = frame_extra(ss)
-            image = frame_image(path, ss)
-        data = get_thumb(path, size=size, box=box, pad=pad,
-                         content_hash=payload.get("content_sha256"),
-                         image=image, extra=extra)
+        data = face_thumb(path, box, payload.get("frame_ss"), size=size, pad=pad,
+                          content_hash=payload.get("content_sha256"))
     except Exception as e:
         logger.warning("Face crop failed for %s: %s", path, e)
         raise media_http_error(e, path) from e

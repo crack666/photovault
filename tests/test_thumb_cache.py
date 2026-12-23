@@ -353,7 +353,7 @@ class TestWarmFaces:
     def test_liest_jede_datei_einmal_statt_je_gesicht(self, tmp_path, monkeypatch):
         """Drei Gesichter auf einem Foto sind ein Lesevorgang, nicht drei.
 
-        `get_thumb` nimmt ein fertiges Bild entgegen; ohne diese Gruppierung
+        `face_thumb` nimmt ein fertiges Bild entgegen; ohne diese Gruppierung
         wuerde dieselbe Datei je Gesicht erneut geoeffnet und dekodiert --
         ueber ein Netzlaufwerk der ganze Unterschied.
         """
@@ -364,8 +364,8 @@ class TestWarmFaces:
             {"file_path": "/a.jpg", "box": [9, 10, 11, 12], "content_sha256": "h"},
         ]))
         monkeypatch.setattr(thumbs, "CACHE_DIR", tmp_path)
-        monkeypatch.setattr(thumbs, "get_thumb",
-                            lambda *a, **kw: erzeugt.append(kw.get("box")))
+        monkeypatch.setattr(thumbs, "face_thumb",
+                            lambda *a, **kw: erzeugt.append(a[1]))
 
         import PIL.Image
 
@@ -391,6 +391,6 @@ class TestWarmFaces:
 
         monkeypatch.setattr(thumbs, "client", lambda: self._Q([gesicht]))
         monkeypatch.setattr(thumbs, "CACHE_DIR", tmp_path)
-        monkeypatch.setattr(thumbs, "get_thumb",
+        monkeypatch.setattr(thumbs, "face_thumb",
                             lambda *a, **kw: pytest.fail("haette nichts tun duerfen"))
         assert thumbs.warm_faces() == 0

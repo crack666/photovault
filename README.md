@@ -879,6 +879,7 @@ python -m tools.backfill_file_hash                   # Trockenlauf: Datei-Hash n
 python -m tools.thumbs                               # Vorschaubild-Cache: wo, wie gross, wieviel Muell
 python -m tools.thumbs --prune                        # verwaiste Kacheln loeschen
 python -m tools.thumbs --warm                         # fehlende erzeugen
+python -m tools.video_kacheln messen --limit 100      # Video-Gesichter: zeigte die Kachel das falsche Bild? (#90)
 python -m tools.faces_reorient --dry-run --limit 50   # gedrehte Fotos neu erkennen (#37), GPU
 python -m tools.persons_check                         # Person auf dem Foto ohne passendes Gesicht? (#57)
 python -m tools.clip_vergleich --video-labels L.json   # CLIP L/14 gegen SigLIP 2 messen (#59), GPU
@@ -938,6 +939,16 @@ Namen und lässt `person_ids` stehen. Seitdem überspringt `--kind photo`
 Fotos mit bestätigter Person (Namen per Überlappung mitnehmen kann
 `tools.faces_reorient`) und stempelt `face_source: photo-rescan` statt
 `video-frames`.
+
+`tools.video_kacheln` misst nur lesend, welche alten Kacheln von Video-Gesichtern
+das Poster statt des richtigen Frames zeigten (bis 23.12.2026, #90) und bei
+welchen davon ein vergebener Name nicht zu den übrigen Gesichtern der Person
+passt. Es rechnet auf dem Prozessor und **muss vor `tools.thumbs --prune`
+laufen**, denn danach sind die alten Kacheln weg. Bericht und eine Seite mit den
+Verdachtsfällen (Bilder und Namen) liegen danach unter `data/`. `reparieren` ist
+ohne `--apply` ein Trockenlauf; mit `--apply` legt es die richtige Kachel an und
+entfernt erst dann die falsche. Namen löst es nur für Nummern, die der Mensch auf
+der Seite als falsch erkannt hat (`--namen-loesen 3,7`), und sichert sie vorher.
 
 ### Der Vorschaubild-Cache
 
