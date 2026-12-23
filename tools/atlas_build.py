@@ -1027,6 +1027,24 @@ def build(space: str, k: int, limit: int | None, dup_threshold: float | None, ou
     return payload
 
 
+def write_map(out_dir: Path, payload: dict) -> Path:
+    """Die Karte als Ganzes ersetzen.
+
+    Ein Abbruch oder eine volle Platte mitten im Schreiben liess sonst eine halbe
+    Datei zurueck: keine Karte mehr, und die alte (40 Minuten Rechnung) war weg.
+    """
+    out_dir.mkdir(parents=True, exist_ok=True)
+    target = out_dir / "atlas.json"
+    tmp = out_dir / "atlas.json.tmp"
+    try:
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+                       encoding="utf-8")
+        tmp.replace(target)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return target
+
+
 def compute(space: str, k: int, limit: int | None, dup_threshold: float | None, out_dir: Path,
             step: Any = lambda _name: None, qc: Any = None,
             themes_on: bool = True, titles: bool = True) -> dict:
@@ -1140,9 +1158,7 @@ def compute(space: str, k: int, limit: int | None, dup_threshold: float | None, 
         payload["themes"] = themes
 
     step("schreiben")
-    out_dir.mkdir(parents=True, exist_ok=True)
-    target = out_dir / "atlas.json"
-    target.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    target = write_map(out_dir, payload)
     logger.info("%s geschrieben (%.1f MB)", target, target.stat().st_size / 1e6)
     return payload
 
@@ -1226,7 +1242,7 @@ def retitle(out_dir: Path, qc: Any = None, ask: Any = None) -> dict:
         n += apply_titles(payload["themes"]["clusters"], np.asarray(payload["themes"]["cl"]), meta,
                           ask=ask)
     payload["built_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    target.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    write_map(out_dir, payload)
     logger.info("%s: %d Titel neu geschrieben", target, n)
     return payload
 

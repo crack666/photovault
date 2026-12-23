@@ -10,6 +10,13 @@ data/
 logs/
 docker-compose.override.yml
 sources.txt
+# Echte Namen und Orte aus dem Archiv, und Sicherungskopien.
+.privacy-terms
+.privacy-denylist
+.privacy-allow
+places.json
+*.bak*
+runtime
 _smoke_data/
 _*.py
 tests/
@@ -17,5 +24,5 @@ docs/
 __pycache__/
 *.pyc
 .pytest_cache/
-web/static/atlas/atlas.json
+web/static/atlas/atlas.json*
 frontend/node_modules/

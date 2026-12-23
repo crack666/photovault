@@ -100,7 +100,7 @@ class TestFilter:
 
     def test_lowercase_for_keyword_fields(self):
         assert to_filter(cond("tag", "Strand")).match.value == "strand"
-        assert to_filter(cond("location", "Griechenland")).match.value == "griechenland"
+        assert to_filter(cond("location", "Griechenland")).match.any == ["griechenland"]
 
     def test_annotation_keeps_its_case(self):
         """Notizen schreibt der Mensch - die werden nicht kleingeschrieben."""

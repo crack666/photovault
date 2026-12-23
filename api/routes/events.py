@@ -496,7 +496,7 @@ def suggestions(channel: str = CAMERA, limit: int = PAGE, offset: int = 0) -> di
             summaries.append(_summarise(ev, rows, [], forced_name=name))
     summaries = coalesce_same_album(summaries)
     neighbors = neighbor_suggestions(summaries, rejected=rejected)
-    unify = unify_folder_suggestions(summaries)
+    unify = unify_folder_suggestions(summaries, rejected=rejected)
     photo_rows = [
         {
             "id": pid,

@@ -98,6 +98,18 @@ def _clean_aliases(aliases: list[str] | None) -> list[str]:
     return clean
 
 
+def _stored(client, person_id: str) -> dict[str, Any]:
+    """Was zu dieser Person gespeichert ist; ein Lesefehler kommt als Ausnahme.
+
+    Nicht `load_all`: das faengt Fehler ab, und "nicht lesbar" sah beim
+    Schreiben aus wie "nichts da". Ein Klick auf den Favoriten-Stern waehrend
+    eines Aussetzers loeschte so alle Spitznamen der Person.
+    """
+    found = client.retrieve(collection_name=COLLECTION, ids=[_point_id(person_id)],
+                            with_payload=True)
+    return (found[0].payload or {}) if found else {}
+
+
 def save(
     client,
     person_id: str,
@@ -108,7 +120,7 @@ def save(
     """Schreibe Metadaten. `pin` weglassen = bisherigen Pin behalten."""
     if not ensure_collection(client):
         raise RuntimeError("person_meta collection unavailable")
-    existing = load_all(client).get(person_id) or {}
+    existing = _stored(client, person_id)
     if aliases is None:
         aliases = existing.get("aliases") or []
     if note is None:
@@ -136,16 +148,24 @@ def save(
 
 
 def rename(client, old_id: str, new_id: str) -> None:
-    """Metadaten mitziehen, wenn eine Person umbenannt wird."""
-    meta = load_all(client).get(old_id)
+    """Metadaten mitziehen, wenn eine Person umbenannt wird.
+
+    Gibt es die neue Person schon, werden beide zusammengelegt: ihre Spitznamen
+    und Notizen bleiben, die alten kommen dazu.
+    """
+    if not ensure_collection(client):
+        return
+    meta = _stored(client, old_id)
     if not meta:
         return
+    there = _stored(client, new_id)
+    notes = [n for n in dict.fromkeys((there.get("note"), meta.get("note"))) if n]
     save(
         client,
         new_id,
-        meta.get("aliases") or [],
-        meta.get("note"),
-        pin=meta.get("pin"),
+        [*(there.get("aliases") or []), *(meta.get("aliases") or [])],
+        "\n".join(notes) or None,
+        pin=there.get("pin") or meta.get("pin"),
     )
     try:
         client.delete(collection_name=COLLECTION, points_selector=[_point_id(old_id)], wait=True)

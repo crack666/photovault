@@ -18,6 +18,7 @@ jeden Cluster, in dem es landet.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 from typing import Any
 
@@ -181,5 +182,10 @@ def person_id_from_name(name: str) -> str:
         }
     )
     s = s.translate(trans)
-    s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
-    return s or "person"
+    slug = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+    if slug or not s:
+        return slug or "person"
+    # Kyrillisch, griechisch, arabisch: es bleibt kein Zeichen uebrig, und bis
+    # 23.12.2026 hiessen alle diese Menschen `person`. Der zweite benannte
+    # landete still beim ersten.
+    return "person-" + hashlib.sha256(s.encode("utf-8")).hexdigest()[:12]

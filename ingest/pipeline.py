@@ -309,7 +309,8 @@ class IngestPipeline:
             writer.client, self.config.collection)
         logger.info("Bildmodell: %s", model_key)
         scene = SceneTagger(self.config.model_dir, self.config.clip_threshold, model=model_key)
-        captioner = None if self.config.skip_caption else Captioner()
+        from ingest.ollama_client import caption_model
+        captioner = None if self.config.skip_caption or not caption_model() else Captioner()
         text_emb = TextEmbedder()
         # Lehnt das GPU-Tor Captions ab, wartet der Lauf, statt Fehler zu zaehlen.
         pause = GpuPause(self.job)
@@ -394,7 +395,7 @@ class IngestPipeline:
 
                     if record.kind != "video":
                         with t.stage("face"):
-                            fr = face_emb.process(fp, image=rgb)
+                            fr = _faces_of(face_emb, fp, image=rgb)
                         record.face_count = fr["count"]
                         record.face_embedding = fr["primary_embedding"]
                         record.face_boxes = fr["boxes"]
@@ -633,7 +634,12 @@ class IngestPipeline:
                 if record._bgr is None:
                     continue
                 with _Timed(clock, "  gpu:face"):
-                    fr = face_emb.process(record.file_path, bgr=record._bgr)
+                    try:
+                        fr = _faces_of(face_emb, record.file_path, bgr=record._bgr)
+                    except _FacesFailed as e:
+                        record._gpu_error = str(e)
+                        self.job.fail(record.file_path, e)
+                        continue
                 record.face_count = fr["count"]
                 record.face_embedding = fr["primary_embedding"]
                 record.face_boxes = fr["boxes"]
@@ -1304,6 +1310,17 @@ def _load_video(file_path: str, record: PhotoRecord):
     record._frames = frames
     rgb = frames[0][1]
     return rgb, rgb, None
+
+
+class _FacesFailed(RuntimeError):
+    """Die Erkennung ist gescheitert -- etwas anderes als "kein Gesicht"."""
+
+
+def _faces_of(face_emb, file_path: str, **image) -> dict:
+    fr = face_emb.process(file_path, **image)
+    if fr.get("error"):
+        raise _FacesFailed(fr["error"])
+    return fr
 
 
 def _make_thumb(file_path: str, image=None, content_hash: str | None = None) -> None:

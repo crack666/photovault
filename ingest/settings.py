@@ -239,12 +239,15 @@ def _without_v1(url: str) -> str:
 
 def pool_key() -> str:
     env = _env("LITELLM_MASTER_KEY")
-    if env:
-        return env
     llm = load().get("llm") or {}
     if llm.get("mode") == "openai":
-        return str(llm.get("key") or "")
-    return ""
+        own = str(llm.get("key") or "")
+        if not (_env("LITELLM_URL") or _env("PHOTOVAULT_EMBED_URL")):
+            # Die Anfrage geht an den Anbieter aus dem Wizard (`pool_url`). Der
+            # Hauptschluessel des eigenen LiteLLM hat dort nichts zu suchen.
+            return own
+        return env or own
+    return env
 
 
 def wizard_ollama_url() -> str:

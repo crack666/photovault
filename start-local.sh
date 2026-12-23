@@ -40,6 +40,7 @@ _load_runtime() {
     do
         [ -f "${f}" ] || continue
         while IFS= read -r line || [ -n "${line}" ]; do
+            line="${line%$'\r'}"   # im Windows-Editor geschrieben
             case "${line}" in
                 ''|\#*) continue ;;
             esac
@@ -78,10 +79,20 @@ export PHOTOVAULT_THUMB_CACHE="${PHOTOVAULT_THUMB_CACHE:-$HOME/.cache/photovault
 # LiteLLM ist der einzige Weg zu den Modellen: Captions = Pool `local`,
 # Embeddings = `embedder`. Welches Gewicht dahinter liegt, steht nur in der
 # LiteLLM-Config. Ollama direkt ginge am GPU-Tor vorbei (photovault#19).
+#
+# Was aus der Datei oben kommt, muss auch beim Server ankommen: ohne `export`
+# pruefte dieses Skript das eingestellte Qdrant, und der Server schrieb auf
+# localhost:6333.
+export QDRANT_URL
+[ -n "${PHOTOVAULT_LLM:-}" ] && export PHOTOVAULT_LLM
+[ -n "${OLLAMA_URL:-}" ] && export OLLAMA_URL
 export LITELLM_URL="${LITELLM_URL:-http://127.0.0.1:4000}"
-export PHOTOVAULT_CAPTION_MODEL="${PHOTOVAULT_CAPTION_MODEL:-local}"
-export PHOTOVAULT_EMBED_MODEL="${PHOTOVAULT_EMBED_MODEL:-embedder}"
-export PHOTOVAULT_CAPTION_NUM_CTX="${PHOTOVAULT_CAPTION_NUM_CTX:-0}"
+if [ "${PHOTOVAULT_LLM:-}" != "ollama" ]; then
+    # Pool-Namen; Ollama direkt kennt sie nicht und nimmt seine eigenen Vorgaben.
+    export PHOTOVAULT_CAPTION_MODEL="${PHOTOVAULT_CAPTION_MODEL:-local}"
+    export PHOTOVAULT_EMBED_MODEL="${PHOTOVAULT_EMBED_MODEL:-embedder}"
+    export PHOTOVAULT_CAPTION_NUM_CTX="${PHOTOVAULT_CAPTION_NUM_CTX:-0}"
+fi
 if [ -z "${LITELLM_MASTER_KEY:-}" ]; then
     _ai_env="${AI_STACK_ENV:-/mnt/d/ai/ai-stack/.env}"
     if [ -f "${_ai_env}" ]; then
@@ -109,7 +120,17 @@ warn() { printf '  \033[33m!\033[0m %s\n' "$1"; }
 bad()  { printf '  \033[31mx\033[0m %s\n' "$1"; }
 
 laeuft() { curl -sf -m 2 -o /dev/null "http://${API_HOST}:${API_PORT}/"; }
-pids()   { pgrep -f "uvicorn api.main:app" 2>/dev/null; }
+# Nur der Server aus diesem Ordner: `uvicorn api.main:app` heisst in vielen
+# Projekten so, und `stop` beendete sie bis 23.12.2026 alle mit.
+pids() {
+    local p
+    for p in $(pgrep -f "uvicorn api.main:app" 2>/dev/null); do
+        [ "$(readlink "/proc/${p}/cwd" 2>/dev/null)" = "$(pwd -P)" ] || continue
+        case "$(basename "$(readlink "/proc/${p}/exe" 2>/dev/null)")" in
+            python*) echo "${p}" ;;
+        esac
+    done
+}
 
 # --- Voraussetzungen ---------------------------------------------------------
 

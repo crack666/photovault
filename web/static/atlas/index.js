@@ -1202,6 +1202,19 @@ function targetChoices(name) {
   return out;
 }
 
+/** Ein Ziel als Knopf. Bereich und Pfad sind Ordnernamen von der Platte. */
+export function choiceHtml(c, target) {
+  return `
+          <button type="button" class="mv-choice${c.path === target ? " on" : ""}" data-path="${escapeHtml(c.path)}">
+            <b>${escapeHtml(c.space)}${c.isNew ? " <em>(neu)</em>" : ""}</b>
+            <span>${escapeHtml(c.path)}</span>
+            <i>${[
+              c.here ? `${num(c.here)} der Auswahl liegen schon hier` : "",
+              c.shown ? "sichtbar" : "ausgeblendet",
+            ].filter(Boolean).join(" · ")}</i>
+          </button>`;
+}
+
 async function moveToFolder() {
   const ids = selectedIds();
   const name = suggestFolder();
@@ -1221,15 +1234,7 @@ async function moveToFolder() {
         + "aus den Bildbeschreibungen der Auswahl.",
     body: `
       <div class="mv-choices">
-        ${choices.map((c) => `
-          <button type="button" class="mv-choice${c.path === target ? " on" : ""}" data-path="${c.path}">
-            <b>${c.space}${c.isNew ? " <em>(neu)</em>" : ""}</b>
-            <span>${c.path}</span>
-            <i>${[
-              c.here ? `${num(c.here)} der Auswahl liegen schon hier` : "",
-              c.shown ? "sichtbar" : "ausgeblendet",
-            ].filter(Boolean).join(" · ")}</i>
-          </button>`).join("")}
+        ${choices.map((c) => choiceHtml(c, target)).join("")}
       </div>
       <div class="mv-path" id="mv-path"></div>
       <label class="mv-hide" id="mv-hide-row">

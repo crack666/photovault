@@ -178,6 +178,14 @@ def run_parallel(
                 stats.fail()
             return
         for item in batch:
+            why = getattr(item, "_gpu_error", None)
+            if why:
+                # Nur dieses eine: ohne Punkt im Index holt es der naechste
+                # Lauf nach, statt dass es ohne Gesichter als fertig gilt.
+                logger.warning("GPU stage failed for %s: %s",
+                               getattr(item, "file_path", item), why)
+                stats.fail()
+                continue
             to_write.put(item)
 
     def writer() -> None:

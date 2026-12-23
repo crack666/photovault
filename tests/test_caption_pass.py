@@ -536,3 +536,54 @@ def test_gpu_tor_pausiert_den_lauf_statt_fehler_zu_zaehlen(wired, monkeypatch):
     assert paused[0] == grund
     assert paused[-1] == ""
     assert job.finished == "done"
+
+
+# --------------------------------------------------------------------------
+# Was sich waehrend des Laufs aendert
+# --------------------------------------------------------------------------
+
+def test_name_der_vor_der_runde_korrigiert_wurde_zaehlt(wired, monkeypatch):
+    """Ausgewaehlt wird einmal, gerechnet stundenlang: ein inzwischen
+    berichtigter Name stand trotzdem noch im Satz."""
+    monkeypatch.setattr(caption_pass, "rebuild_text_vectors", lambda *a, **kw: {"updated": 1})
+    client = FakeClient([_Point(0, _payload())])
+    echt = caption_pass.select_photos
+
+    def waehlen(*a, **kw):
+        found = echt(*a, **kw)
+        client.points[0] = _Point(0, _payload(person_names=["Zelda"]))
+        return found
+    monkeypatch.setattr(caption_pass, "select_photos", waehlen)
+    caption_pass.run(client, workers=1, io_workers=1, track=False)
+    assert wired["captioner"].seen[0][1]["people_assigned"] == ["Zelda"]
+
+
+def test_name_der_waehrend_der_anfrage_wechselt_verwirft_den_satz(wired, monkeypatch):
+    monkeypatch.setattr(caption_pass, "rebuild_text_vectors", lambda *a, **kw: {"updated": 1})
+    client = FakeClient([_Point(0, _payload())])
+    echt = caption_pass.run_captions
+
+    def rechnen(*a, **kw):
+        echt(*a, **kw)
+        client.points[0] = _Point(0, _payload(person_names=["Zelda"]))
+    monkeypatch.setattr(caption_pass, "run_captions", rechnen)
+    stats = caption_pass.run(client, workers=1, io_workers=1, track=False)
+    assert client.set_payload_calls == [] and stats["captioned"] == 0
+
+
+@pytest.mark.parametrize("kaputt", ["retrieve", "set_payload"])
+def test_was_nicht_in_den_index_ging_geht_nicht_in_die_datei(wired, monkeypatch, kaputt):
+    """Nicht lesbare Sperren galten als "keine Sperre", ein gescheitertes
+    Schreiben als beschrieben -- und der Satz landete in der Datei."""
+    monkeypatch.setattr(caption_pass, "rebuild_text_vectors", lambda *a, **kw: {"updated": 0})
+    dateien: list = []
+    monkeypatch.setattr(caption_pass, "_write_file_captions",
+                        lambda photos, *a: dateien.extend(photos))
+    client = FakeClient([_Point(0, _payload())])
+
+    def weg(*a, **kw):
+        raise ConnectionError("Qdrant gerade weg")
+    monkeypatch.setattr(client, kaputt, weg)
+    stats = caption_pass.run(client, workers=1, io_workers=1, track=False)
+    assert dateien == [] and client.set_payload_calls == []
+    assert (stats["captioned"], stats["failed"]) == (0, 1)

@@ -437,16 +437,16 @@ def search(req: SearchRequest) -> SearchResponse:
             results = [_point_to_result(p) for p in points]
             return SearchResponse(total=total, results=results, unknown_persons=unresolved)
 
-        points, _ = client.scroll(
-            collection_name=COLLECTION,
-            scroll_filter=filter_,
-            limit=req.limit,
-            offset=req.offset,
-            with_payload=True,
-            with_vectors=False,
-        )
+        # Nicht `scroll`: dessen `offset` ist eine Kennung, keine Zahl, und Seite
+        # zwei war wieder Seite eins (siehe `search_by_query`).
+        points = client.query_points(
+            collection_name=COLLECTION, query_filter=filter_,
+            limit=req.limit, offset=req.offset,
+            with_payload=True, with_vectors=False,
+        ).points
         results = [_point_to_result(p) for p in points]
-        return SearchResponse(total=len(results), results=results, unknown_persons=unresolved)
+        return SearchResponse(total=_total_for(client, filter_, req, len(results)),
+                              results=results, unknown_persons=unresolved)
     except HTTPException:
         raise
     except Exception as e:
