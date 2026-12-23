@@ -306,6 +306,7 @@ def run(
         if deadline is not None and time.time() >= deadline:
             logger.info("Frist erreicht, Rest bleibt fuer den naechsten Lauf")
             break
+        chunk = _fresh(client, collection, chunk)
         _read_images(chunk, io_workers)
         ready = [p for p in chunk if p.image_b64 is not None]
         stats["unreadable"] += len(chunk) - len(ready)
@@ -320,8 +321,10 @@ def run(
         if busy is None:
             stats["failed"] += len(ready) - len(done)
         if done:
-            done = _write_captions(client, collection, done)
+            found = done
+            done = _write_captions(client, collection, found)
             stats["captioned"] += len(done)
+            stats["failed"] += sum(1 for p in found if p.failed)
             if write_exif:
                 _write_file_captions(done, stats, client, collection)
             # Erst schreiben, dann einbetten -- das Dokument soll die neue
@@ -374,6 +377,24 @@ def _read_images(photos: list[Photo], io_workers: int) -> None:
         list(pool.map(_load_image, photos))
 
 
+def _fresh(client, collection: str, photos: list[Photo]) -> list[Photo]:
+    """Den Stand von jetzt holen, bevor eine Runde rechnet.
+
+    Zwischen Auswahl und Runde liegen Stunden. Wer in der Zeit einen falschen
+    Namen berichtigt, bekam ihn trotzdem im Satz. Geloeschte Fotos fallen weg.
+    """
+    try:
+        found = client.retrieve(collection_name=collection, ids=[p.point_id for p in photos],
+                                with_payload=True, with_vectors=False)
+    except Exception as e:
+        # `_write_captions` prueft vor dem Schreiben noch einmal.
+        logger.warning("Aktueller Stand nicht lesbar: %s", e)
+        return photos
+    now = {str(p.id): p.payload or {} for p in found}
+    return [Photo(p.point_id, now[str(p.point_id)]) for p in photos
+            if now.get(str(p.point_id), {}).get("file_path")]
+
+
 def _write_captions(client, collection: str, photos: list[Photo]) -> list[Photo]:
     """Caption, Quelle, Tags und Kopfzeile zurueckschreiben.
 
@@ -387,12 +408,21 @@ def _write_captions(client, collection: str, photos: list[Photo]) -> list[Photo]
 
     Ausgewaehlt wurde am Anfang des Laufs, geschrieben wird Stunden spaeter.
     Was der Mensch dazwischen selbst beschrieben hat (`caption_locked`), bleibt
-    -- in Index und Datei. Zurueck kommen die Fotos, die geschrieben wurden.
+    -- in Index und Datei. Ebenso, wo sich waehrend der Anfrage die Namen
+    geaendert haben: der Satz nennt noch die alten, der naechste Lauf holt es
+    nach. Zurueck kommen die Fotos, die geschrieben wurden.
     """
-    locked = _locked_now(client, collection, photos)
-    if locked:
-        logger.info("%d Fotos inzwischen von Hand beschrieben, bleiben so", len(locked))
-        photos = [p for p in photos if str(p.point_id) not in locked]
+    try:
+        changed = _changed_now(client, collection, photos)
+    except Exception as e:
+        # Nicht lesbar heisst nicht "keine Sperre".
+        logger.warning("Sperren nicht lesbar, nichts geschrieben: %s", e)
+        for photo in photos:
+            photo.failed = True
+        return []
+    if changed:
+        logger.info("%d Fotos inzwischen von Hand geaendert, bleiben so", len(changed))
+        photos = [p for p in photos if str(p.point_id) not in changed]
     for photo in photos:
         merged = dict(photo.payload)
         merged["caption_de"] = photo.caption_de
@@ -411,19 +441,20 @@ def _write_captions(client, collection: str, photos: list[Photo]) -> list[Photo]
             )
         except Exception as e:
             logger.warning("Payload update failed for %s: %s", photo.file_path, e)
-    return photos
+            photo.failed = True
+    return [p for p in photos if not p.failed]
 
 
-def _locked_now(client, collection: str, photos: list[Photo]) -> set[str]:
-    try:
-        found = client.retrieve(
-            collection_name=collection, ids=[p.point_id for p in photos],
-            with_payload=["caption_locked"], with_vectors=False,
-        )
-    except Exception as e:
-        logger.warning("Sperren nicht lesbar: %s", e)
-        return set()
-    return {str(p.id) for p in found if (p.payload or {}).get("caption_locked")}
+def _changed_now(client, collection: str, photos: list[Photo]) -> set[str]:
+    """Fotos, die der Mensch seit dem Rechnen gesperrt oder anders benannt hat."""
+    found = client.retrieve(
+        collection_name=collection, ids=[p.point_id for p in photos],
+        with_payload=["caption_locked", "person_names"], with_vectors=False,
+    )
+    used = {str(p.point_id): list(p.payload.get("person_names") or []) for p in photos}
+    return {str(p.id) for p in found
+            if (p.payload or {}).get("caption_locked")
+            or list((p.payload or {}).get("person_names") or []) != used[str(p.id)]}
 
 
 def _write_file_captions(photos: list[Photo], stats: dict, client=None,
