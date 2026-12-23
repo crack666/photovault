@@ -161,6 +161,7 @@ def test_fehler_werden_ueber_beide_phasen_gezaehlt(archiv, monkeypatch):
         raise OSError("nicht lesbar")
 
     monkeypatch.setattr(thumbs, "get_thumb", kaputt)
+    monkeypatch.setattr(thumbs, "face_thumb", kaputt)
     thumbs.main(["--warm", "--sizes", "160"])
 
     job = archiv.eintraege()[0]

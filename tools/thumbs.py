@@ -30,7 +30,7 @@ import sys
 from pathlib import Path
 
 from api.qdrant_util import FACES, PHOTOS, client
-from api.thumbs import CACHE_DIR, LEGACY_CACHE, frame_extra, get_thumb
+from api.thumbs import CACHE_DIR, LEGACY_CACHE, face_extra, face_thumb, get_thumb
 
 logger = logging.getLogger(__name__)
 
@@ -96,7 +96,6 @@ def cache_soll(q, faces: str = FACES) -> tuple[list[tuple[str, list[str]]], set[
     Bereich, und wurden bei jedem `--prune` mitgeloescht.
     """
     from api.thumbs import cache_keys
-    from ingest.media import is_video
 
     je_foto = []
     gueltig: set[str] = set()
@@ -141,9 +140,7 @@ def cache_soll(q, faces: str = FACES) -> tuple[list[tuple[str, list[str]]], set[
             # Ein Gesicht auf einem Video-Frame traegt den Zeitpunkt im
             # Schluessel (`frame_extra`), sonst schnitte die Route das Poster an.
             # Ohne das hier zaehlte jeder solche Zuschnitt als Waise.
-            extra = None
-            if pl.get("frame_ss") is not None or is_video(fp):
-                extra = frame_extra(pl.get("frame_ss"))
+            extra = face_extra(fp, pl.get("frame_ss"))
             _, suchen = cache_keys(fp, box, FACE_PAD, pl.get("content_sha256"), extra=extra)
             gueltig.update(digest(k) for k in suchen)
         if offset is None:
@@ -519,7 +516,6 @@ def warm_faces(sizes=(FACE_SIZE,), meldung: Meldung | None = None) -> int:
     from collections import defaultdict
 
     from api.thumbs import cache_keys
-    from ingest.media import is_video
 
     meldung = meldung or Meldung()
     q = client()
@@ -545,10 +541,8 @@ def warm_faces(sizes=(FACE_SIZE,), meldung: Meldung | None = None) -> int:
                 continue
             gesamt += 1
             h = pl.get("content_sha256")
-            extra = None
-            if pl.get("frame_ss") is not None or is_video(fp):
-                extra = frame_extra(pl.get("frame_ss"))
-            schreib, suchen = cache_keys(fp, box, FACE_PAD, h, extra=extra)
+            extra = face_extra(fp, pl.get("frame_ss"))
+            _, suchen = cache_keys(fp, box, FACE_PAD, h, extra=extra)
             ss = None if extra is None else float(pl.get("frame_ss") or 0.0)
             for s in sizes:
                 if any(digest(k) in da[s] for k in suchen):
@@ -568,11 +562,9 @@ def warm_faces(sizes=(FACE_SIZE,), meldung: Meldung | None = None) -> int:
     fertig = erledigt = 0
     for i, ((fp, ss, h), posten) in enumerate(nach_datei.items(), 1):
         bild = None
-        extra = None if ss is None else frame_extra(ss)
         try:
             if ss is not None:
-                # Der Frame, auf dem das Gesicht sitzt, wie in der Route.
-                # `get_thumb` allein nimmt das Poster.
+                # Einmal je Frame holen, nicht einmal je Gesicht.
                 from ingest.video import frame_image
 
                 bild = frame_image(fp, ss)
@@ -593,8 +585,7 @@ def warm_faces(sizes=(FACE_SIZE,), meldung: Meldung | None = None) -> int:
                 continue
         for box, s in posten:
             try:
-                get_thumb(fp, size=s, box=box, pad=FACE_PAD, content_hash=h,
-                          extra=extra, image=bild)
+                face_thumb(fp, box, ss, size=s, pad=FACE_PAD, content_hash=h, image=bild)
                 fertig += 1
             except Exception as e:
                 logger.debug("%s %s (%s px): %s", fp, box, s, e)

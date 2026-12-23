@@ -53,6 +53,30 @@ def test_gesicht_aus_dem_video_kommt_vom_richtigen_moment(ort, monkeypatch):
     assert _blau(next(ort.rglob("*_160.jpg")).read_bytes())
 
 
+def test_route_zeigt_den_richtigen_moment_und_holt_ihn_nur_einmal(ort, monkeypatch):
+    """Bis 24.12.2026 lief ffmpeg bei jedem Abruf, auch wenn die Kachel da war."""
+    import api.routes.faces as route
+    import ingest.video as video
+
+    geholt = []
+    monkeypatch.setattr(video, "frame_image", lambda p, ss=0.0: (
+        geholt.append(ss), Image.new("RGB", (64, 64), FARBE[ss]))[1])
+    punkt = type("P", (), {"payload": {"file_path": "/v.mp4", "box": [5, 5, 40, 40],
+                                       "content_sha256": "h", "frame_ss": 2.5}})()
+    monkeypatch.setattr(route, "client", lambda: type("Q", (), {
+        "retrieve": lambda self, **kw: [punkt]})())
+    assert _blau(route.face_crop("x", size=160).body)
+    assert _blau(route.face_crop("x", size=160).body)
+    assert geholt == [2.5]
+
+
+def test_zuschnitt_aus_video_ohne_zeitpunkt_scheitert_laut(ort):
+    """Still das Poster zu nehmen war der Fehler aus #90."""
+    with pytest.raises(ValueError):
+        cache.get_thumb("/v.mp4", size=160, box=[5, 5, 40, 40])
+    assert not list(ort.rglob("*.jpg"))
+
+
 def test_videokachel_zeigt_den_gewaehlten_frame(ort, monkeypatch):
     monkeypatch.setattr(thumbs, "client", lambda: _Q(photos=[
         {"file_path": "/v.mp4", "content_sha256": "h", "poster_ss": 2.5}]))

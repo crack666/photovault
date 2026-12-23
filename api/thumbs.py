@@ -12,7 +12,7 @@ import logging
 import os
 from pathlib import Path
 
-from ingest.media import VIDEO_EXTENSIONS
+from ingest.media import VIDEO_EXTENSIONS, is_video
 from ingest.netfs import is_transient
 
 logger = logging.getLogger(__name__)
@@ -189,6 +189,27 @@ def frame_extra(frame_ss) -> str:
     return f"frame={float(frame_ss or 0.0)}"
 
 
+def face_extra(file_path: str, frame_ss=None) -> str | None:
+    """`frame_extra` fuer ein Gesicht aus einem Video, sonst None (Standbild)."""
+    if frame_ss is None and not is_video(file_path):
+        return None
+    return frame_extra(frame_ss)
+
+
+def face_thumb(file_path: str, box: list, frame_ss=None, size: int = 320, pad: float = 0.35,
+               content_hash: str | None = None, image=None) -> bytes:
+    """Zuschnitt eines Gesichts, bei Videos aus dem Frame, auf dem es sitzt.
+
+    Der eine Weg fuer Route und `tools.thumbs --warm`. Bis 23.12.2026 baute
+    ihn jeder selbst, und einer vergass den Frame (photovault#90). Der Frame
+    wird erst geholt, wenn die Kachel fehlt.
+    """
+    extra = face_extra(file_path, frame_ss)
+    return get_thumb(file_path, size=size, box=box, pad=pad, content_hash=content_hash,
+                     image=image, extra=extra,
+                     poster_ss=None if extra is None else float(frame_ss or 0.0))
+
+
 def cache_keys(file_path: str, box=None, pad: float = 0.35,
                content_hash: str | None = None, extra: str | None = None) -> tuple[str, list[str]]:
     """(Schluessel zum Schreiben, Schluessel zum Suchen).
@@ -281,6 +302,10 @@ def _render(file_path: str, size: int, box: list | None, pad: float, image=None,
         try:
             suffix = src.suffix.lower()
             if suffix in VIDEO_EXTENSIONS:
+                if box and poster_ss is None:
+                    # Der Kasten gilt fuer einen bestimmten Frame. Auf dem
+                    # Poster zeigt er womoeglich jemand anderen (#90).
+                    raise ValueError("Zuschnitt aus einem Video braucht den Zeitpunkt des Frames")
                 # Der Frame, der das Video vertritt -- vom Ingest als Medoid
                 # der Caption-Frames gewaehlt. Ohne Angabe der alte feste
                 # Zeitpunkt bei zehn Prozent.
