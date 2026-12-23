@@ -93,6 +93,27 @@ def under_root(path: str, root: str) -> bool:
     return p == r or p.startswith(r + "/")
 
 
+def outside_library(path: str, *, allow_root: bool = True) -> str | None:
+    """Warum dieser Ordner beim Verschieben tabu ist, oder `None`.
+
+    Die Oberflaeche hat keine Anmeldung; ein Pfad aus einer Anfrage darf keinen
+    beliebigen Ordner des Rechners bewegen. `PHOTOVAULT_LIBRARY` ist als Ziel
+    ausdruecklich gewaehlt und gilt mit. Ohne bestimmbare Wurzel gibt es nichts
+    zu vergleichen.
+    """
+    root = photo_root()
+    if not root:
+        return None
+    library = os.environ.get("PHOTOVAULT_LIBRARY", "").strip()
+    if allow_root and library and under_root(path, library):
+        return None
+    if not under_root(path, root):
+        return f"Ausserhalb der Bibliothek ({root}): {path}"
+    if not allow_root and under_root(root, path):
+        return f"Das ist die Bibliothek selbst: {path}"
+    return None
+
+
 def _slash(path: str) -> str:
     """Backslashes zu Schrägstrichen -- wie in normalizer, provenance, relocate.
 

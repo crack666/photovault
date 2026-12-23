@@ -33,6 +33,7 @@ from ingest.events import Event, cluster, is_generic_album, parse_stamp
 from ingest.folder_parser import album_dir
 from ingest.provenance import CAMERA, channel as channel_of
 from ingest.relocate import dest_for_series, library_root_for, move_photos, needs_shelve
+from ingest.spaces import outside_library
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -409,6 +410,8 @@ def shelve(req: ShelveRequest) -> dict:
         raise HTTPException(400, "Name ist leer")
     if not req.photo_ids:
         raise HTTPException(400, "photo_ids ist leer")
+    if req.dest_parent and (reason := outside_library(req.dest_parent)):
+        raise HTTPException(403, reason)
     q = client()
     try:
         points = []

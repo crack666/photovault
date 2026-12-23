@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from ingest.exif_writer import BACKUP_SUFFIX
 from ingest.media import IMAGE_EXTENSIONS, MEDIA_EXTENSIONS
 
 logger = logging.getLogger(__name__)
@@ -49,6 +50,8 @@ class NASScanner:
         raw = [source] if isinstance(source, (str, Path)) else list(source)
         self.sources = [Path(str(s).rstrip("/").rstrip("\\")) for s in raw]
         self.exclude = [Path(str(e).rstrip("/").rstrip("\\")) for e in (exclude or [])]
+        #: Kopien aus abgebrochenem EXIF-Schreiben (`exif_writer.recover`).
+        self.unfinished: list[str] = []
         for src in self.sources:
             logger.info("Scanner source: %s", src)
         for ex in self.exclude:
@@ -87,6 +90,9 @@ class NASScanner:
         for src in self.sources:
             n = 0
             for p in src.rglob("*"):
+                if p.name.endswith(BACKUP_SUFFIX) and not self._excluded(p):
+                    self.unfinished.append(str(p))
+                    continue
                 if self._in_hidden_dir(p, src) or self._excluded(p) or not _is_image(p):
                     continue
                 sp = str(p)
