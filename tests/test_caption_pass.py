@@ -246,7 +246,7 @@ def test_run_writes_exif_after_the_index(wired, monkeypatch):
                         lambda *a, **kw: {"updated": 1})
     seen = []
 
-    def fake_exif(photos, stats):
+    def fake_exif(photos, stats, *a):
         seen.append([p.caption_de for p in photos])
         stats["exif_written"] = stats.get("exif_written", 0) + len(photos)
 

@@ -36,6 +36,7 @@ import re
 import sys
 from datetime import datetime, timedelta
 
+from ingest.identity import remember_file_hash
 from ingest.exif_writer import (
     WRITABLE_SUFFIXES, ExifWriteError, read_capture_time, write_capture_time,
 )
@@ -166,6 +167,10 @@ def _schreiben(client, collection, punkt_id, pfad, neu, apply):
     client.set_payload(collection_name=collection,
                        payload={"taken_at": iso, "date": iso[:10]},
                        points=[punkt_id], wait=True)
+    try:
+        remember_file_hash(client, punkt_id, pfad, collection)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Datei-Hash nicht gemerkt: %s (%s)", pfad, e)
     return "geschrieben"
 
 
