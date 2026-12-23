@@ -128,6 +128,7 @@ def _can_coalesce(a: dict, b: dict, max_gap: timedelta) -> bool:
 
 def _merge_summaries(a: dict, b: dict) -> dict:
     merged = dict(a)
+    merged["name"] = a.get("name") or b.get("name")
     ids = list(dict.fromkeys((a.get("photo_ids") or []) + (b.get("photo_ids") or [])))
     merged["photo_ids"] = ids
     merged["cover"] = ids[:8]
@@ -198,10 +199,16 @@ def neighbor_suggestions(events: list[dict], rejected: Iterable[tuple] = ()) -> 
     return out
 
 
-def unify_folder_suggestions(events: list[dict]) -> list[dict]:
-    """Eine Serie, mehrere Ordner — Zusammenlegen vorschlagen, nicht still."""
+def unify_folder_suggestions(events: list[dict], rejected: Iterable[tuple] = ()) -> list[dict]:
+    """Eine Serie, mehrere Ordner — Zusammenlegen vorschlagen, nicht still.
+
+    „Ignorieren" speichert die Serie als Paar mit sich selbst.
+    """
+    blocked = set(_norm_pair(p) for p in rejected)
     out = []
     for ev in events:
+        if _norm_pair((_span(ev), _span(ev))) in blocked:
+            continue
         folders = list(dict.fromkeys(ev.get("folders") or []))
         if len(folders) < 2:
             continue
@@ -286,8 +293,10 @@ def _span(ev: dict) -> tuple:
 
 
 def _norm_pair(pair) -> tuple:
-    a, b = pair
-    return tuple(sorted((tuple(a), tuple(b))))
+    # Bis zur Sekunde: die Karte schickt `taken_at` mit `Z`, gerechnet wird ohne.
+    # Abgelehnte Uhrzeit-Karten kamen deshalb bis 23.12.2026 immer wieder.
+    a, b = ((chan, *(str(t or "")[:19] for t in span)) for chan, *span in pair)
+    return tuple(sorted((a, b)))
 
 
 def _iso(dt: datetime) -> str:
