@@ -80,7 +80,16 @@ def _condition(node: QueryNode, resolver=None):
         return Filter(
             should=[FieldCondition(key=key, match=MatchValue(value=i)) for i in ids]
         )
-    if field in ("location", "tag"):
+    if field == "location":
+        # Der Schluessel ist gefaltet ("groemitz"); wer "Grömitz" tippt, fand nichts.
+        # Orte aus einer Album-Datei stehen ungefaltet da, deshalb beides.
+        from qdrant_client.models import MatchAny
+
+        from ingest.locations import _fold
+
+        return FieldCondition(key=key, match=MatchAny(
+            any=list(dict.fromkeys((value.lower(), _fold(value))))))
+    if field == "tag":
         value = value.lower()
     return FieldCondition(key=key, match=MatchValue(value=value))
 

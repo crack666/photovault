@@ -27,6 +27,10 @@ COUNTRIES = {
     "griechenland": "Griechenland", "greece": "Griechenland",
     "italien": "Italien", "italy": "Italien",
     "spanien": "Spanien", "spain": "Spanien",
+    # Umlaute faltet `_fold` zu "ue"; ohne diese Schreibweise wurde ein Ordner
+    # "Türkei 2012" bis 23.12.2026 nicht erkannt.
+    "tuerkei": "Türkei", "oesterreich": "Österreich", "daenemark": "Dänemark",
+    "aegypten": "Ägypten",
     "portugal": "Portugal", "turkei": "Türkei", "turkey": "Türkei",
     "thailand": "Thailand", "bali": "Bali", "indonesien": "Indonesien",
     "deutschland": "Deutschland", "germany": "Deutschland",
@@ -121,15 +125,19 @@ def detect(*texts: str | None) -> tuple[str, str] | None:
     for text in texts:
         if not text:
             continue
-        words = set(re.split(r"[^a-z0-9]+", _fold(text)))
+        words = _words(text)
         for key, label in places.items():
-            parts = key.split()
-            if len(parts) > 1:
-                if _fold(key) in _fold(text):
-                    return label, key
-            elif key in words:
+            # Mehrteiliges als Wortfolge: "Bad Ems" ist nicht "Bad Emstal", und
+            # "Garmisch-Partenkirchen" zerfaellt im Ordnernamen genauso.
+            parts = _words(key)
+            if parts and any(words[i:i + len(parts)] == parts
+                             for i in range(len(words) - len(parts) + 1)):
                 return label, key
     return None
+
+
+def _words(text: str) -> list[str]:
+    return [w for w in re.split(r"[^a-z0-9]+", _fold(text)) if w]
 
 
 def reset_cache() -> None:
