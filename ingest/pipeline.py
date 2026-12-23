@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from ingest.gpu_tor import Pause as GpuPause
 from ingest.gpu_tor import call_with_pause
@@ -825,10 +825,16 @@ class IngestPipeline:
         return out
 
     def _warm_caption_model(self) -> None:
-        """Das Caption-Modell einmal kontrolliert mit `CAPTION_NUM_CTX` laden.
+        """Caption-Modell und Embedder einmal kontrolliert laden.
 
-        Ollama laedt neu, sobald das angeforderte `num_ctx` vom geladenen
-        abweicht -- typisch 112 s, weil das Profil auf 128k steht. Passiert das
+        Ueber LiteLLM: erst der Embedder, dann das grosse Modell. Dahinter laeuft
+        auf crackdesk seit 23.12.2026 llama-server, und dessen Router verdraengt
+        den Chat, wenn der Embedder danach kommt; umgekehrt passen beide
+        (gemessen 22.12.2026, ai-stack `docs/LLAMA_SERVER_UMSTIEG.md`,
+        "Modellwechsel und Entladen"). Bis dahin war die Reihenfolge wie unten.
+
+        Mit Ollama direkt (`_warm_ollama`) gilt das Gegenteil: Ollama laedt
+        neu, sobald das angeforderte `num_ctx` vom geladenen abweicht -- typisch 112 s, weil das Profil auf 128k steht. Passiert das
         erst mitten im Lauf unter mehreren gleichzeitigen Anfragen, warten alle
         Writer darauf, und der Scheduler wirft dabei das Embedding-Modell aus
         dem VRAM (bei 128k bleiben nur 2,6 GB frei). Beides einmal vorab und in
@@ -841,7 +847,7 @@ class IngestPipeline:
         """
         from ingest.gpu_tor import GpuBusy
         from ingest.ollama_client import (
-            CAPTION_NUM_CTX, caption_model, embed_model, litellm_headers,
+            caption_model, embed_model, gpu_tor_metadata, litellm_headers,
             litellm_url, llm_mode, post_json,
         )
 
@@ -853,17 +859,34 @@ class IngestPipeline:
             self._warm_ollama(CAPTION_MODEL, EMBED_MODEL)
             return
 
-        started = time.time()
         pool = litellm_url()
+        if EMBED_MODEL:
+            try:
+                post_json(
+                    f"{pool}/v1/embeddings",
+                    {"model": EMBED_MODEL, "input": "ok"},
+                    timeout=300,
+                    headers=litellm_headers(),
+                )
+            except Exception as e:
+                logger.warning("Could not warm %s: %s", EMBED_MODEL, e)
+
+        started = time.time()
+        payload: dict[str, Any] = {
+            "model": CAPTION_MODEL,
+            "messages": [{"role": "user", "content": "ok"}],
+            "max_tokens": 1,
+            "stream": False,
+        }
+        # Wie bei den Captions selbst: ohne die Kennung sperrt die eigene
+        # Reservierung am GPU-Tor das Aufwaermen.
+        metadata = gpu_tor_metadata()
+        if metadata:
+            payload["metadata"] = metadata
         try:
             post_json(
                 f"{pool}/v1/chat/completions",
-                {
-                    "model": CAPTION_MODEL,
-                    "messages": [{"role": "user", "content": "ok"}],
-                    "max_tokens": 1,
-                    "stream": False,
-                },
+                payload,
                 timeout=900,
                 headers=litellm_headers(),
             )
@@ -874,20 +897,7 @@ class IngestPipeline:
         except Exception as e:
             logger.warning("Could not warm %s: %s", CAPTION_MODEL, e)
             return
-        logger.info(
-            "Warmed %s (%s) in %.0fs", CAPTION_MODEL,
-            f"num_ctx={CAPTION_NUM_CTX}" if CAPTION_NUM_CTX else "Kontext laut Profil",
-            time.time() - started,
-        )
-        try:
-            post_json(
-                f"{pool}/v1/embeddings",
-                {"model": EMBED_MODEL, "input": "ok"},
-                timeout=300,
-                headers=litellm_headers(),
-            )
-        except Exception as e:
-            logger.warning("Could not re-pin %s: %s", EMBED_MODEL, e)
+        logger.info("Warmed %s in %.0fs", CAPTION_MODEL, time.time() - started)
 
     def _warm_ollama(self, CAPTION_MODEL: str, EMBED_MODEL: str) -> None:
         """Dasselbe Aufwaermen mit Ollama direkt (``PHOTOVAULT_LLM=ollama``
@@ -895,7 +905,7 @@ class IngestPipeline:
 
         Hier laesst sich die Kontextgroesse pro Anfrage setzen und das Modell
         anheften (`keep_alive: -1`); erst das grosse Modell, dann den Embedder
-        zurueckholen, aus demselben Grund wie oben.
+        zurueckholen (Grund: `_warm_caption_model`).
         """
         from ingest.captioner import caption_options
         from ingest.ollama_client import CAPTION_NUM_CTX, ollama_post
