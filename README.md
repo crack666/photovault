@@ -875,6 +875,7 @@ python -m tools.acceptance --prefix /mnt/photo       # Szenarien aus docs/spec.m
 python -m tools.atlas_build                          # Karte fuer den Tab "Atlas"
 python -m tools.reembed_all --dry-run                # Text-Vektoren neu bauen
 python -m tools.backfill_spaces --check              # Bereiche + Payload-Indizes pruefen
+python -m tools.backfill_file_hash                   # Trockenlauf: Datei-Hash nach frueherem EXIF-Schreiben (#84)
 python -m tools.thumbs                               # Vorschaubild-Cache: wo, wie gross, wieviel Muell
 python -m tools.thumbs --prune                        # verwaiste Kacheln loeschen
 python -m tools.thumbs --warm                         # fehlende erzeugen
