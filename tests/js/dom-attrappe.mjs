@@ -60,6 +60,8 @@ export function aufbauen(antwort) {
   globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
   globalThis.location = { search: "", pathname: "/", href: "http://x/", origin: "http://x" };
   globalThis.window = globalThis;
+  globalThis.fenster = new El("window");   // Lauscher am Fenster, etwa `popstate`
+  globalThis.addEventListener = (art, fn) => globalThis.fenster.addEventListener(art, fn);
   globalThis.history = { replaceState() {}, pushState() {} };
   globalThis.Image = class {};
   globalThis.fetch = async (pfad, opts) => {

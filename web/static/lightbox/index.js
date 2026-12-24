@@ -13,6 +13,7 @@
 
 import { api } from "../core/api.js";
 import { $, escapeHtml, isTyping } from "../core/dom.js";
+import { notify } from "../core/modal.js";
 import { rememberPhoto } from "../core/nav.js";
 import { bindFaceStrip, mountFaceStrip } from "../faces/strip.js";
 
@@ -28,12 +29,21 @@ const DATE_SOURCE_LABEL = {
 };
 const DATE_ESTIMATED = new Set(["filename", "folder", "folder_name", "folder_json", "file_time", "album"]);
 
+/* Am Handy zuerst nur das Bild: neben den Details blieb ihm dort weniger als
+   die halbe Höhe. Wer sie einmal aufklappt, behält sie offen. */
+const NARROW = 900;
+
 function lbInfoOpen() {
-  return localStorage.getItem("pv-lb-info") !== "0";
+  const saved = localStorage.getItem("pv-lb-info");
+  return saved === null ? !(window.innerWidth <= NARROW) : saved !== "0";
+}
+
+function toggleInfo(on) {
+  localStorage.setItem("pv-lb-info", on ? "1" : "0");
+  setLbInfoOpen(on);
 }
 
 function setLbInfoOpen(on) {
-  localStorage.setItem("pv-lb-info", on ? "1" : "0");
   $("lightbox").classList.toggle("info-off", !on);
   $("lb-reveal").classList.toggle("hidden", on);
 }
@@ -46,6 +56,11 @@ export function showLightbox(photos, index) {
   const list = asLbPhotos(photos);
   if (!list.length) return;
   lbPhotos = list;
+  // Ein eigener Schritt im Verlauf: die Zurück-Geste schließt dann das Foto,
+  // statt PhotoVault zu verlassen.
+  if ($("lightbox").classList.contains("hidden") && !history.state?.lightbox) {
+    history.pushState({ lightbox: true }, "", location.href);
+  }
   openLightbox(index);
 }
 
@@ -140,6 +155,8 @@ function openLightbox(i) {
   // zum vorigen -- also wirken sie so lange nicht.
   $("lb-info").dataset.photoId = "";
   $("lb-faces").classList.add("hidden");
+  $("lb-download").classList.add("hidden");
+  $("lb-share").classList.add("hidden");
   rememberPhoto(ph.id);
   loadPhotoInfo(ph.id);
 }
@@ -165,14 +182,25 @@ function fillFileWarn(code) {
   el.classList.toggle("hidden", !text);
 }
 
+/* Ein neuer Rahmen statt einer neuen Adresse im alten: Jeder Adresswechsel wäre
+   ein Schritt im Verlauf, und Zurück blätterte unsichtbar durch die Karten. */
+function showMapAt(url) {
+  const old = $("lb-map-frame");
+  if (!old || (old.dataset.url || "") === url) return;
+  const frame = old.cloneNode(false);
+  frame.removeAttribute("src");
+  frame.dataset.url = url;
+  if (url) frame.src = url;
+  old.replaceWith(frame);
+}
+
 function fillMap(gps) {
   const box = $("lb-map");
   if (!box) return;
   const pair = gpsPair(gps);
-  const frame = $("lb-map-frame");
   if (!pair) {
     box.classList.add("hidden");
-    if (frame) frame.src = "about:blank";
+    showMapAt("");
     return;
   }
   const { lat, lon } = pair;
@@ -183,9 +211,7 @@ function fillMap(gps) {
   const dLon = spanM / (111320 * Math.cos((lat * Math.PI) / 180) || 1);
   const bbox = [lon - dLon, lat - dLat, lon + dLon, lat + dLat].join(",");
   box.classList.remove("hidden");
-  if (frame) {
-    frame.src = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${lat},${lon}`;
-  }
+  showMapAt(`https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${lat},${lon}`);
   const link = $("lb-map-link");
   if (link) link.href = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}`;
   $("lb-map-coord").textContent = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
@@ -205,6 +231,7 @@ async function loadPhotoInfo(id, opts = {}) {
   if (shownId() !== id) return;
   $("lb-info").dataset.photoId = id;
   showMedia(lbPhotos[lbIndex] || { id }, d);
+  offerFile(id, d.file_name);
 
   const fmtSize = (b) => b ? `${(b / 1048576).toFixed(1)} MB` : null;
   const dateLine = d.date
@@ -213,10 +240,7 @@ async function loadPhotoInfo(id, opts = {}) {
     : null;
 
   // Jede Zeile ist zugleich ein mögliches Suchkriterium.
-  // Die Kennung zuerst: sie ist das, was sich in einem Chat benennen lässt.
   const rows = [
-    ["Kennung", id],
-    ["Medium", d.kind === "video" ? "Video" : "Foto"],
     ["Dauer", d.kind === "video" && d.duration_s
       ? `${Math.round(Number(d.duration_s))} s` : null],
     ["Aufnahmedatum", dateLine],
@@ -225,10 +249,16 @@ async function loadPhotoInfo(id, opts = {}) {
     ["Ereignis", d.caption_display],
     ["Personen", (d.person_names || []).join(", ")],
     ["Vermutlich", (d.person_suggestions || []).join(", ")],
-    ["Gesichter erkannt", d.face_count],
     ["Notizen", (d.annotations || []).join(", ")],
     ["Szene", (d.scene_tags || []).join(", ")],
     ["Ort", d.location],
+  ];
+  // Was man selten braucht, zugeklappt darunter. Die Kennung zuerst: sie ist
+  // das, was sich in einem Chat benennen lässt.
+  const tech = [
+    ["Kennung", id],
+    ["Medium", d.kind === "video" ? "Video" : "Foto"],
+    ["Gesichter erkannt", d.face_count],
     ["GPS", (() => {
       const g = gpsPair(d.gps);
       return g ? `${g.lat.toFixed(5)}, ${g.lon.toFixed(5)}` : null;
@@ -239,16 +269,18 @@ async function loadPhotoInfo(id, opts = {}) {
     ["Nummer im Album", d.sequence_in_folder],
     ["Größe", fmtSize(d.file_size)],
     ["Datei geändert", d.file_mtime ? d.file_mtime.slice(0, 10) : null],
-    ["Indiziert", d.ingested_at ? d.ingested_at.slice(0, 10) : null],
-  ].filter(([, v]) => v !== null && v !== undefined && v !== "");
+    ["Eingelesen", d.ingested_at ? d.ingested_at.slice(0, 10) : null],
+  ];
 
-  dl.innerHTML = rows.map(([k, v]) => {
+  const lines = (list) => list.filter(([, v]) => v !== null && v !== undefined && v !== "").map(([k, v]) => {
     if (k === "Kennung") {
       return `<dt>${escapeHtml(k)}</dt><dd class="lb-id"><code id="lb-photo-id">${escapeHtml(id)}</code>`
         + `<button type="button" class="mini" id="lb-copy-id" title="Kennung kopieren">Kopieren</button></dd>`;
     }
     return `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(String(v))}</dd>`;
   }).join("");
+  dl.innerHTML = lines(rows);
+  $("lb-tech").innerHTML = lines(tech);
 
   $("lb-caption").value = d.caption_de || "";
   const overlay = [d.caption_display, d.caption_de].filter(Boolean);
@@ -305,6 +337,81 @@ async function loadPhotoInfo(id, opts = {}) {
   }
 }
 
+/* ---- Herunterladen und Teilen ----
+   „Teilen“ gibt die Datei an eine App weiter. Das erlaubt der Browser nur über
+   https; über http im Heimnetz bleibt es beim Herunterladen, und ein Knopf, der
+   nichts tut, steht gar nicht erst da. */
+const SHARE_MAX = 200 * 1048576;
+
+function offerFile(id, name) {
+  if (!name) return;
+  const link = $("lb-download");
+  link.href = originalUrl(id, name);
+  link.download = name;
+  link.classList.remove("hidden");
+  $("lb-share").dataset.name = name;
+  let can = false;
+  try {
+    can = Boolean(navigator.canShare?.({ files: [new File([], name, { type: mimeOf(name) })] }));
+  } catch { /* Browser ohne File oder canShare */ }
+  $("lb-share").classList.toggle("hidden", !can);
+}
+
+function mimeOf(name) {
+  if (/\.(mp4|m4v)$/i.test(name)) return "video/mp4";
+  if (/\.mov$/i.test(name)) return "video/quicktime";
+  if (/\.png$/i.test(name)) return "image/png";
+  return /\.(heic|heif)$/i.test(name) ? "image/heic" : "image/jpeg";
+}
+
+let ready = null;   // {id, file}: schon geladen, falls der Browser einen zweiten Tipp verlangt
+
+async function shareShown() {
+  const id = $("lb-info").dataset.photoId;
+  const { name } = $("lb-share").dataset;
+  if (!id || !name) return;
+  const btn = $("lb-share");
+  btn.disabled = true;
+  try {
+    if (ready?.id !== id) {
+      const res = await fetch(originalUrl(id, name));
+      if (!res.ok) throw new Error(`Datei nicht lesbar (${res.status})`);
+      if (Number(res.headers.get("content-length")) > SHARE_MAX) {
+        throw new Error("zu groß zum Teilen, bitte herunterladen");
+      }
+      const blob = await res.blob();
+      ready = { id, file: new File([blob], name, { type: blob.type || mimeOf(name) }) };
+    }
+    await navigator.share({ files: [ready.file] });
+    ready = null;
+  } catch (e) {
+    // Hat das Laden zu lange gedauert, gilt der Tipp nicht mehr.
+    if (e.name === "NotAllowedError") { notify("Bereit. Bitte noch einmal auf „Teilen“ tippen."); return; }
+    // Abgebrochen hat der Mensch selbst, das ist kein Fehler.
+    if (e.name !== "AbortError") notify(`Teilen ging nicht: ${e.message || e}`, { kind: "error" });
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* Wischen blättert. Nicht im vergrößerten Bild: dort verschiebt der Finger. */
+let touch = null;
+
+function bindSwipe(el) {
+  el.addEventListener("touchstart", (e) => {
+    const zoomed = (window.visualViewport?.scale || 1) > 1.05;
+    touch = e.touches.length === 1 && !zoomed && e.target.tagName !== "VIDEO"
+      ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+  }, { passive: true });
+  el.addEventListener("touchend", (e) => {
+    if (!touch || !e.changedTouches.length) return;
+    const dx = e.changedTouches[0].clientX - touch.x;
+    const dy = e.changedTouches[0].clientY - touch.y;
+    touch = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) stepLightbox(dx < 0 ? 1 : -1);
+  }, { passive: true });
+}
+
 function updateKeepButton(locked) {
   const feld = $("lb-caption");
   const gespeichert = feld.dataset.stored || "";
@@ -329,6 +436,7 @@ async function trashFromLightbox(id, back) {
     return;
   }
   btn.disabled = false;
+  document.dispatchEvent(new CustomEvent("pv:trashed", { detail: { ids: [id], trashed: !back } }));
   if (shownId() !== id) return;
   btn.dataset.back = back ? "" : "1";
   btn.textContent = back ? "In den Papierkorb" : "Zurückholen";
@@ -339,7 +447,13 @@ async function trashFromLightbox(id, back) {
       + "erst beim nächsten Rechnen.";
 }
 
+/** Schließen von Hand: den eigenen Schritt im Verlauf gleich mit zurücknehmen. */
 function closeLightbox() {
+  hideLightbox();
+  if (history.state?.lightbox) history.back();
+}
+
+function hideLightbox() {
   $("lightbox").classList.add("hidden");
   rememberPhoto(null);
   const player = $("lb-video");
@@ -371,8 +485,14 @@ export function bindLightbox() {
 
   bindFaceStrip($("lb-faces"));
   $("lb-img").addEventListener("dragstart", onDragImage);
-  $("lb-toggle").addEventListener("click", () => setLbInfoOpen(false));
-  $("lb-reveal").addEventListener("click", () => setLbInfoOpen(true));
+  $("lb-toggle").addEventListener("click", () => toggleInfo(false));
+  $("lb-reveal").addEventListener("click", () => toggleInfo(true));
+  $("lb-share").addEventListener("click", shareShown);
+  bindSwipe($("lb-figure"));
+  window.addEventListener("popstate", () => {
+    if (!$("lightbox").classList.contains("hidden")) hideLightbox();
+    else rememberPhoto(null);
+  });
   $("lb-info").addEventListener("click", async (e) => {
     const btn = e.target.closest("#lb-copy-id");
     if (!btn) return;
@@ -476,6 +596,6 @@ export function bindLightbox() {
     if (e.key === "Escape") closeLightbox();
     if (e.key === "ArrowLeft") stepLightbox(-1);
     if (e.key === "ArrowRight") stepLightbox(1);
-    if (e.key === "i") setLbInfoOpen(!lbInfoOpen());
+    if (e.key === "i") toggleInfo(!lbInfoOpen());
   });
 }

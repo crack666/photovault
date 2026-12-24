@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>PhotoVault — Wer ist das?</title>
+  <title>PhotoVault</title>
   <link rel="stylesheet" href="/static/styles.css" />
   <link rel="stylesheet" href="/static/core/ui.css" />
   <link rel="stylesheet" href="/static/atlas/atlas.css" />
@@ -18,7 +18,41 @@
     <nav id="nav"></nav>
   </header>
 
-  <main id="view-label" class="view">
+  <main id="view-photos" class="view wide hidden">
+    <header class="ph-head">
+      <button type="button" id="ph-back" class="ghost hidden">← Alle Fotos</button>
+      <h1 id="ph-title">Fotos</h1>
+      <p id="ph-meta" class="muted"></p>
+      <div class="ph-acts">
+        <button type="button" id="up-pick" class="mini">Vom Handy hereinholen</button>
+        <button type="button" id="ph-pick" class="mini">Auswählen</button>
+        <a id="ph-zip" class="mini btn hidden" download>Album herunterladen</a>
+      </div>
+      <input type="file" id="up-file" class="hidden" multiple accept="image/*,video/*" />
+      <div id="up-box" class="up-box hidden" role="status">
+        <p id="up-text"></p>
+        <button type="button" id="up-go" class="primary hidden">Jetzt einlesen</button>
+        <button type="button" id="up-close" class="mini">Schließen</button>
+      </div>
+    </header>
+    <div id="ph-albums" class="ph-albums hidden" aria-label="Alben, neueste zuerst"></div>
+    <div class="ph-filter">
+      <button type="button" class="scope-chip on" data-ph-media="all">Alles</button>
+      <button type="button" class="scope-chip" data-ph-media="photo">Fotos</button>
+      <button type="button" class="scope-chip" data-ph-media="video">Videos</button>
+      <button type="button" class="scope-chip" id="ph-own" title="Ohne Empfangenes, Screenshots und Heruntergeladenes">Nur eigene</button>
+      <select id="ph-year" class="hidden" aria-label="Zum Jahr springen"></select>
+    </div>
+    <div id="ph-bar" class="ph-bar hidden">
+      <span id="ph-count"></span>
+      <a id="ph-load" class="mini btn" download>Herunterladen</a>
+      <button type="button" id="ph-trash" class="mini danger-action">In den Papierkorb</button>
+    </div>
+    <div id="ph-grid" class="ph-grid"></div>
+    <button type="button" id="ph-more" class="mini ph-more hidden"></button>
+  </main>
+
+  <main id="view-label" class="view hidden">
     <p id="queue-meta" class="muted"></p>
     <section id="empty" class="empty hidden">
       <h2>Keine unbekannten Gruppen</h2>
@@ -136,8 +170,8 @@
       <button type="button" class="ghost back-people">← Alle Personen</button>
       <h1 id="detail-name"></h1>
       <p class="muted">
-        Falsch zugeordnete Gesichter anklicken und unten korrigieren.
-        Schwächste Erkennungen stehen vorn — dort sind Fehler am wahrscheinlichsten.
+        Falsch zugeordnete Gesichter antippen und dann korrigieren.
+        Vorn stehen die, die den übrigen am wenigsten ähneln.
       </p>
       <div id="detail-actions" class="detail-actions hidden">
         <span id="sel-count" class="muted"></span>
@@ -152,10 +186,14 @@
   <div id="lightbox" class="lightbox hidden">
     <button type="button" class="lb-close" aria-label="Schließen">✕</button>
     <button type="button" class="lb-nav lb-prev" aria-label="Zurück">‹</button>
-    <figure>
+    <figure id="lb-figure">
       <img id="lb-img" alt="" />
       <video id="lb-video" class="hidden" controls playsinline preload="metadata"></video>
       <figcaption id="lb-cap"></figcaption>
+      <div class="lb-acts">
+        <a id="lb-download" class="mini btn hidden" download>Herunterladen</a>
+        <button type="button" id="lb-share" class="mini hidden">Teilen</button>
+      </div>
     </figure>
     <button type="button" class="lb-nav lb-next" aria-label="Weiter">›</button>
     <button type="button" id="lb-reveal" class="lb-reveal hidden" title="Details einblenden (i)">Details</button>
@@ -165,10 +203,20 @@
         <button type="button" id="lb-toggle" class="mini" title="Einklappen (i)">Einklappen</button>
       </header>
       <p id="lb-file-warn" class="lb-file-warn hidden"></p>
-      <dl id="lb-meta"></dl>
       <!-- Wer ist auf diesem Foto? Die Gegenrichtung zu "Gesichter ohne
            Namen": dort fragt der Stapel, hier antwortet das Foto. -->
       <div id="lb-faces" class="fs hidden"></div>
+      <div class="lb-capedit">
+        <label for="lb-caption">Beschreibung</label>
+        <textarea id="lb-caption" rows="3"></textarea>
+        <div class="row">
+          <button type="button" id="lb-save-caption" class="mini">Speichern</button>
+          <button type="button" id="lb-keep-caption" class="mini hidden"
+                  title="Die Beschreibung des Modells ist gut — gegen neue Vision-Läufe sperren">Übernehmen</button>
+          <span id="lb-cap-state" class="muted"></span>
+        </div>
+      </div>
+      <dl id="lb-meta"></dl>
       <div id="lb-date-accept" class="lb-date-accept">
         <p class="muted" id="lb-date-hint">Datum korrigieren, wenn Ordner oder Nachbarn etwas anderes sagen.</p>
         <input type="date" id="lb-date-input" />
@@ -183,16 +231,7 @@
           <span id="lb-map-coord" class="muted"></span>
         </p>
       </div>
-      <div class="lb-capedit">
-        <label for="lb-caption">Beschreibung</label>
-        <textarea id="lb-caption" rows="4"></textarea>
-        <div class="row">
-          <button type="button" id="lb-save-caption" class="mini">Speichern</button>
-          <button type="button" id="lb-keep-caption" class="mini hidden"
-                  title="Die Beschreibung des Modells ist gut — gegen neue Vision-Läufe sperren">Übernehmen</button>
-          <span id="lb-cap-state" class="muted"></span>
-        </div>
-      </div>
+      <details class="lb-tech"><summary>Technisches</summary><dl id="lb-tech"></dl></details>
 
       <!-- Erste Stufe des Loeschens: nur ein Vermerk, kein Handgriff an der
            Datei. Deshalb ohne Rueckfrage, aber mit Rueckweg direkt daneben --
@@ -271,14 +310,22 @@
   <main id="view-search" class="view wide hidden">
     <header class="search-hero">
       <h1>Suche</h1>
-      <p class="lead">
-        Personen und Daten filtern hart. Der Satz darunter muss in Beschreibung,
-        Tags oder Album vorkommen — sonst gibt es keine Treffer.
-      </p>
+      <p class="lead">Name, Album, Ort oder was zu sehen ist.</p>
     </header>
 
-    <div class="search-examples" id="search-examples"></div>
+    <form id="search-form" class="search-desk">
+      <!-- Das Feld steht vorn und der Knopf daneben: am Handy lag er unter
+           drei Karten, und die Treffer noch eine Bildschirmlänge tiefer. -->
+      <div class="search-what">
+        <input id="q-text" type="search" autocomplete="off" enterkeyhint="search" aria-label="Suchen nach"
+               placeholder="Strand, Geburtstag, ein Name …" />
+        <button class="primary" type="submit">Suchen</button>
+      </div>
+      <p id="q-text-gate" class="gate hidden"></p>
+      <div class="search-examples" id="search-examples"></div>
 
+    <details id="search-fine" class="search-fine">
+    <summary>Genauer suchen<span id="fine-count"></span></summary>
     <!-- Bereich ist ein Geltungsbereich, keine Bedingung: er steht deshalb
          ueber dem Formular und nicht darin. Alle an = keine Einschraenkung. -->
     <div class="scope-bar" id="search-scope">
@@ -291,22 +338,10 @@
       <div class="scope-chips" id="media-chips"></div>
     </div>
 
-    <form id="search-form" class="search-desk">
       <section class="search-card">
         <h2>Wer ist drauf</h2>
-        <p class="muted hint">Alle angehakten Personen auf demselben Foto (UND).</p>
+        <p class="muted hint">Mehrere Personen: alle zusammen auf einem Foto.</p>
         <div id="search-people" class="search-people"></div>
-      </section>
-
-      <section class="search-card search-what">
-        <h2>Was du siehst</h2>
-        <input id="q-text" type="search" autocomplete="off"
-               placeholder="Bier, Feuerwerk in der Nacht, Gartenparty …" />
-        <p id="q-text-gate" class="gate hidden"></p>
-        <p class="hint muted">
-          „Balkon“ findet nur Fotos, in denen Balkon vorkommt. Ähnlichkeit
-          allein reicht nicht — sonst sähe jedes Sofa wie ein Treffer aus.
-        </p>
       </section>
 
       <section class="search-card">
@@ -318,9 +353,10 @@
           <button type="button" class="mini" data-add="group">+ Klammer</button>
         </div>
       </section>
+      <button class="primary" type="submit">Suchen</button>
+    </details>
 
-      <div class="qb-run">
-        <button class="primary" type="submit">Suchen</button>
+      <div class="qb-run" id="search-top">
         <button type="button" id="qb-to-atlas" class="mini hidden">Auf der Karte zeigen</button>
         <output id="qb-expr" class="expr"></output>
       </div>
@@ -328,7 +364,6 @@
     <p class="muted" id="search-meta"></p>
     <div class="pager" id="qb-pager"></div>
     <div id="search-results" class="results">
-      <p class="muted">Wähle Personen, tippe was du siehst, oder nimm ein Beispiel oben.</p>
     </div>
     <div class="pager" id="qb-pager-2"></div>
   </main>
@@ -394,6 +429,10 @@
       <em>endgültig löschen</em> entfernt Datei, Indexeintrag, Gesichter und
       Vorschaubild — das ist unumkehrbar.
     </p>
+    <section class="dups">
+      <button type="button" id="dup-find" class="mini">Doppelte Dateien suchen</button>
+      <div id="dup-list"></div>
+    </section>
     <p id="trash-meta" class="muted"></p>
     <p id="trash-cost" class="gate hidden"></p>
 

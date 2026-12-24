@@ -11,7 +11,7 @@
 
 import { escapeHtml } from "../core/dom.js";
 import {
-  CHANNEL_FILTERS, CHANNEL_LABEL, eventMeta, eventTitle, monthLabel,
+  CHANNEL_FILTERS, CHANNEL_LABEL, eventMeta, eventTitle, monthLabel, videoBadge,
 } from "../core/format.js";
 import { showLightbox } from "../lightbox/index.js";
 
@@ -152,9 +152,9 @@ export function fillGallery(timelineEl, streamEl, full, { meta = null, onPick = 
           <div class="shots">
             ${ev.photos.map((ph) => {
               const i = photos.push(ph) - 1;
-              return `<img loading="lazy" data-i="${i}"
+              return `<span class="shot-cell"><img loading="lazy" data-i="${i}"
                         src="/api/photos/${encodeURIComponent(ph.id)}/thumb?size=320"
-                        alt="" title="${escapeHtml(ph.caption_de || "")}" />`;
+                        alt="" title="${escapeHtml(ph.caption_de || "")}" />${videoBadge(ph)}</span>`;
             }).join("")}
           </div>
         </div>`).join("")}`).join("")}

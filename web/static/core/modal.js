@@ -172,17 +172,24 @@ function escapeAttr(s) {
     hinlangen können. */
 // `allowEmpty`: leer bestätigt gibt "" statt `null`, wo Leeren eine Antwort ist.
 export async function askText({ title, lead, placeholder = "", ok = "Übernehmen", rows = 2,
-                                value = "", allowEmpty = false }) {
+                                value = "", allowEmpty = false, choices = [] }) {
   const dlg = openModal({
     title, lead,
     body: `<textarea class="pv-text" id="pv-text" rows="${rows}"
-            placeholder="${placeholder}" spellcheck="false"></textarea>`,
+            placeholder="${placeholder}" spellcheck="false"></textarea>
+      ${choices.length ? `<div class="pv-choices">${choices.map((c) =>
+        `<button type="button" class="chip" data-choice="${escapeAttr(c)}">${escapeAttr(c)}</button>`).join("")}</div>` : ""}`,
     buttons: [
       { id: "cancel", label: "Abbrechen" },
       { id: "ok", label: ok, kind: "primary" },
     ],
   });
   const field = dlg.root.querySelector("#pv-text");
+  // Antippen statt abtippen: ein Vertipper legte sonst eine zweite Person an.
+  dlg.root.querySelectorAll("[data-choice]").forEach((b) => b.addEventListener("click", () => {
+    field.value = b.dataset.choice;
+    dlg.root.querySelector('[data-modal="ok"]').click();
+  }));
   field.value = value;
   field.focus();
   field.select();
@@ -236,7 +243,8 @@ export async function askConfirm({ title, lead = "", ok = "Ja", danger = false }
 let noteBox = null;
 let noteTimer = null;
 
-export function notify(text, { kind = "ok", ms } = {}) {
+/* `undo` stellt einen Knopf „Rückgängig“ dazu; die Zeile bleibt dann länger. */
+export function notify(text, { kind = "ok", ms, undo = null } = {}) {
   if (!noteBox) {
     noteBox = document.createElement("div");
     noteBox.className = "pv-note hidden";
@@ -245,8 +253,25 @@ export function notify(text, { kind = "ok", ms } = {}) {
     document.body.appendChild(noteBox);
   }
   noteBox.textContent = text;
+  if (undo) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "mini";
+    b.textContent = "Rückgängig";
+    b.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      b.disabled = true;
+      try {
+        await undo();
+        notify("Rückgängig gemacht.");
+      } catch (err) {
+        notify(`Rückgängig ging nicht: ${String(err.message || err).slice(0, 120)}`, { kind: "error" });
+      }
+    });
+    noteBox.appendChild(b);
+  }
   noteBox.className = `pv-note ${kind === "error" ? "bad" : ""}`;
   clearTimeout(noteTimer);
   noteTimer = setTimeout(() => noteBox.classList.add("hidden"),
-                         ms ?? (kind === "error" ? 12000 : 5000));
+                         ms ?? (kind === "error" || undo ? 12000 : 5000));
 }

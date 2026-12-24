@@ -4,22 +4,32 @@ import { watchMedia } from "./core/images.js";
 import { faceStatsLine } from "./core/format.js";
 import { notify } from "./core/modal.js";
 import { refreshEventNames, refreshPersonNames } from "./core/names.js";
-import { rememberTab, renderNav, tabFromUrl, photoFromUrl } from "./core/nav.js";
+import { markNav, photoFromUrl, rememberTab, renderNav, tabFromUrl } from "./core/nav.js";
 import { forgetPeopleList } from "./core/people.js";
 import { bindEvents, loadEventTab } from "./events/index.js";
 import { LABEL_KEYS, labelKeyAction } from "./faces/keys.js";
 import { bindLightbox, showLightbox } from "./lightbox/index.js";
-import { bindPeople, loadPeople, openPersonFromUrl } from "./people/index.js";
+import { bindPeople, loadPeople, openPersonFromUrl, syncPeople } from "./people/index.js";
+import { openPhotos } from "./photos/index.js";
 import { bindSearch, loadPersonPicker } from "./search/index.js";
 import { bindUnknown, loadCandidates, loadUnknown } from "./unknown/index.js";
 
 const state = { clusters: [], index: 0, remaining: 0 };
 
-function showTab(name) {
+let shownTab = "";
+
+/* `push`: der Mensch hat den Reiter gewählt, also führt Zurück wieder hierher. */
+function showTab(name, { push = false } = {}) {
+  shownTab = name;
   document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.dataset.tab === name));
   document.querySelectorAll(".view").forEach((v) => v.classList.add("hidden"));
   $(`view-${name}`).classList.remove("hidden");
-  rememberTab(name);
+  markNav($("nav"));
+  rememberTab(name, { push });
+  if (push) window.scrollTo(0, 0);
+  if (name === "photos") openPhotos();
+  // Erst hier: das Gruppieren kostet Sekunden, und die Startseite braucht es nicht.
+  if (name === "label" && !state.asked) startQueue();
   if (name === "people") loadPeople();
   if (name === "search") loadPersonPicker();
   if (name === "unknown") { loadUnknown(true); loadCandidates(); }
@@ -56,7 +66,14 @@ async function openTrash() {
 renderNav($("nav"), { active: tabFromUrl(), inPlace: true });
 $("nav").addEventListener("click", (e) => {
   const btn = e.target.closest("[data-tab]");
-  if (btn) showTab(btn.dataset.tab);
+  if (btn) showTab(btn.dataset.tab, { push: true });
+});
+// Zurück und Vor im Browser. Schließt es nur die Großansicht, bleibt der Reiter.
+window.addEventListener("popstate", () => {
+  const tab = tabFromUrl();
+  if (tab !== shownTab) showTab(tab);
+  else if (tab === "photos") openPhotos();
+  else if (tab === "people") syncPeople();
 });
 
 async function loadQueue() {
@@ -435,9 +452,13 @@ document.addEventListener("keydown", (e) => {
   if (aktion.pick != null) vorschlagAnnehmen(aktion.pick);
 });
 
-loadQueue().catch((err) => {
-  $("queue-meta").textContent = `API nicht erreichbar: ${err.message}`;
-});
+function startQueue() {
+  state.asked = true;
+  loadQueue().catch((err) => {
+    state.asked = false;
+    $("queue-meta").textContent = `API nicht erreichbar: ${err.message}`;
+  });
+}
 
 
 refreshPersonNames();

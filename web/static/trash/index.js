@@ -13,6 +13,7 @@ import { $, escapeHtml, num } from "../core/dom.js";
 import { api, thumbUrl } from "../core/api.js";
 import { openModal } from "../core/modal.js";
 import { showLightbox } from "../lightbox/index.js";
+import { bindDuplicates } from "./duplicates.js";
 
 const PAGE = 60;
 
@@ -200,6 +201,7 @@ async function setTrashed(ids, trashed) {
 /* ---- Bedienung --------------------------------------------------------- */
 
 export function bindTrash() {
+  bindDuplicates(refresh);
   $("trash-grid").addEventListener("click", (e) => {
     // Der Knopf auf der Kachel zuerst: er liegt über dem Bild, und ein Klick
     // darauf soll nicht die Grossansicht öffnen. Vorher ging Zurückholen nur

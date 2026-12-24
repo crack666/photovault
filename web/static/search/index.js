@@ -10,6 +10,7 @@
 import { api, cropUrl } from "../core/api.js";
 import { feature, gate } from "../core/capabilities.js";
 import { $, escapeHtml, num } from "../core/dom.js";
+import { videoBadge } from "../core/format.js";
 import { notify } from "../core/modal.js";
 import { renderPager } from "../core/pager.js";
 import { loadPeopleList, peopleList } from "../core/people.js";
@@ -125,7 +126,7 @@ function renderBuilder() {
   if (!qbTree.children.length) {
     const p = document.createElement("p");
     p.className = "muted hint";
-    p.textContent = "Keine extra Bedingung — Personen oben, Jahr oder Album hier.";
+    p.textContent = "Etwa ein Jahr, ein Album oder ein Ort.";
     root.appendChild(p);
   }
   updateExpression();
@@ -336,6 +337,7 @@ async function renderSearchExamples() {
   const named = peopleList().filter((p) => (p.face_count || 0) >= 8);
   const a = named[0], b = named[1];
   const first = (p) => (p.name || "").split(/\s+/)[0] || p.name;
+  const lastYear = String(new Date().getFullYear() - 1);
   const items = [];
   if (a && b) {
     items.push({
@@ -380,10 +382,10 @@ async function renderSearchExamples() {
     },
   });
   items.push({
-    title: "Jahr 2015",
+    title: `Jahr ${lastYear}`,
     hint: "ein ganzes Jahr",
     run: () => {
-      qbTree = { op: "and", children: [{ field: "year", value: "2015", label: "" }] };
+      qbTree = { op: "and", children: [{ field: "year", value: lastYear, label: "" }] };
       $("q-text").value = "";
     },
   });
@@ -397,7 +399,7 @@ async function renderSearchExamples() {
     btn.addEventListener("click", async () => {
       zeigbar[Number(btn.dataset.i)].run();
       renderBuilder();
-      await runSearch();
+      await search();
     });
   });
 }
@@ -422,8 +424,9 @@ function updateExpression() {
   const text = localExpression(qbTree);
   const free = ($("q-text") && $("q-text").value.trim()) || "";
   let line = text ? `Fotos, die ${text}` : "Noch keine Bedingung — alle Fotos";
-  if (free) line += ` und „${free}“ im Bildtext`;
+  if (free) line += ` zu „${free}“`;
   $("qb-expr").textContent = line;
+  paintLimits();
 }
 
 
@@ -440,7 +443,32 @@ function updateExpression() {
 const QB_PAGE = 48;
 let qbOffset = 0;
 
+/** Wie viele Einschränkungen gelten, auch wenn „Genauer suchen“ zugeklappt ist. */
+function activeLimits() {
+  const count = (n) => (n.children ? n.children.reduce((s, c) => s + count(c), 0) : (n.value ? 1 : 0));
+  return count(qbTree) + (scopePick.size ? 1 : 0) + (mediaPick !== "all" ? 1 : 0);
+}
+
+function paintLimits() {
+  const n = activeLimits();
+  $("fine-count").textContent = n ? ` · ${n} aktiv` : "";
+}
+
+function clearLimits() {
+  qbTree = { op: "and", children: [] };
+  scopePick.clear();
+  mediaPick = "all";
+  try {
+    localStorage.removeItem(SCOPE_KEY);
+    localStorage.removeItem(MEDIA_KEY);
+  } catch { /* privater Modus */ }
+  renderScope();
+  renderMedia();
+  renderBuilder();
+}
+
 async function runSearch() {
+  paintLimits();
   const box = $("search-results");
   const meta = $("search-meta");
   box.innerHTML = "<p class='muted'>Suche …</p>";
@@ -469,7 +497,7 @@ async function runSearch() {
   $("qb-expr").textContent =
     satz +
     (data.scope ? `, ${data.scope}` : "") +
-    (free ? ` und „${free}“ in Beschreibung, Tags oder Album` : "") +
+    (free ? ` zu „${free}“` : "") +
     ` — ${data.total} Treffer` +
     (data.conditions ? ` · ${data.conditions} Bedingung${data.conditions === 1 ? "" : "en"}` : "");
   const gezeigt = data.returned ?? (data.results || []).length;
@@ -480,33 +508,56 @@ async function runSearch() {
       ? (gezeigt < data.total
           ? `${data.total} Treffer · ${qbOffset + 1}–${qbOffset + gezeigt} zu sehen`
           : `${data.total} Treffer`)
-      : "Keine Treffer.";
+      : "";
   }
   $("qb-to-atlas").classList.toggle("hidden", !data.total);
-  renderResults(data.results || []);
+  if (data.total) renderResults(data.results || []);
+  else await renderNothing(free, data.words || []);
+  // Sonst passiert nach „Suchen“ sichtbar nichts: die Treffer liegen unter dem Bild.
+  $("search-top").scrollIntoView({ block: "start" });
   renderPager(["qb-pager", "qb-pager-2"], qbOffset, gezeigt, data.total,
               (next) => { qbOffset = next; runSearch(); }, QB_PAGE);
 }
 
-function renderResults(results, unknown = []) {
+/* Nichts gefunden heißt: hier geht es weiter. Vorher stand an der Stelle nur ein
+   Satz, und ob ein vergessener Bereich schuld war, musste man selbst merken. */
+async function renderNothing(free, words) {
+  const box = $("search-results");
+  const ways = [];
+  const limits = activeLimits();
+  if (limits) {
+    ways.push([limits === 1 ? "Ohne die Einschränkung suchen" : `Ohne die ${limits} Einschränkungen suchen`,
+               () => { clearLimits(); search(); }]);
+  }
+  words.forEach((w) => ways.push([`Nur „${w.word}“ (${num(w.count)})`,
+                                  () => { $("q-text").value = w.word; search(); }]));
+  let albums = [];
+  try { albums = (await api("/api/library/albums?limit=4")).albums; } catch { /* Beiwerk */ }
+  box.innerHTML = `
+    <div class="nothing">
+      <p><b>Nichts gefunden${free ? ` zu „${escapeHtml(free)}“` : ""}.</b>
+        ${words.length ? "Zusammen kommen die Wörter auf keinem Foto vor, einzeln schon:"
+          : free ? "Gesucht wird in Namen, Alben, Orten, Beschreibungen und Notizen. Oft hilft ein kürzeres oder anderes Wort." : ""}</p>
+      <div class="nothing-ways">${ways.map(([text], i) =>
+        `<button type="button" class="mini" data-way="${i}">${escapeHtml(text)}</button>`).join("")}</div>
+      ${albums.length ? `<p class="muted">Oder in den neuesten Alben nachsehen:</p>
+      <div class="nothing-ways">${albums.map((a) =>
+        `<a class="mini btn" href="/?album=${encodeURIComponent(a.name)}">${escapeHtml(a.name)}</a>`).join("")}</div>` : ""}
+      <p><a href="/">Alle Fotos ansehen</a></p>
+    </div>`;
+  box.querySelectorAll("[data-way]").forEach((b) =>
+    b.addEventListener("click", () => ways[Number(b.dataset.way)][1]()));
+}
+
+/** Eine neue Frage fängt auf Seite eins an. */
+function search() {
+  qbOffset = 0;
+  return runSearch();
+}
+
+function renderResults(results) {
   const box = $("search-results");
   box.innerHTML = "";
-  const free = ($("q-text") && $("q-text").value.trim()) || "";
-  if (unknown.length) {
-    const warn = document.createElement("p");
-    warn.className = "muted warn";
-    warn.textContent = `Unbekannte Person${unknown.length > 1 ? "en" : ""}: ${unknown.join(", ")} — noch niemand mit diesem Namen benannt.`;
-    box.appendChild(warn);
-  }
-  if (!results.length) {
-    box.insertAdjacentHTML(
-      "beforeend",
-      free
-        ? `<p class='muted'>Keine Treffer für „${escapeHtml(free)}“. Der Text kommt in keiner Beschreibung, keinem Tag und keinem Album vor.</p>`
-        : "<p class='muted'>Keine Treffer.</p>",
-    );
-    return;
-  }
   results.forEach((r, i) => {
     const el = document.createElement("figure");
     el.className = r.kind === "video" ? "hit video" : "hit";
@@ -518,11 +569,11 @@ function renderResults(results, unknown = []) {
     // Umgebung gar nicht ausloest und leere Kacheln hinterlaesst.
     const loading = i < 12 ? "eager" : "lazy";
     el.innerHTML = `
-      <img loading="${loading}" src="/api/photos/${encodeURIComponent(r.id)}/thumb?size=320" alt="" />
+      <img loading="${loading}" src="/api/photos/${encodeURIComponent(r.id)}/thumb?size=320" alt="" />${videoBadge(r)}
       <figcaption>
-        <div class="muted">${r.kind === "video" ? "Video · " : ""}${escapeHtml(head)}</div>
+        <div class="muted">${escapeHtml(head)}</div>
         ${names ? `<div class="names">${escapeHtml(names)}</div>` : ""}
-        ${r.caption_de ? `<p>${escapeHtml(r.caption_de)}</p>` : `<p class="muted">Noch keine Caption</p>`}
+        ${r.caption_de ? `<p>${escapeHtml(r.caption_de)}</p>` : ""}
         ${notes || tags ? `<div class="notes">${notes}${tags}</div>` : ""}
       </figcaption>`;
     el.querySelector("img").addEventListener("click", () => showLightbox(results, i));
@@ -548,6 +599,7 @@ export function bindSearch() {
     if (scopePick.size === spacesCache.length) scopePick.clear();
     try { localStorage.setItem(SCOPE_KEY, JSON.stringify([...scopePick])); } catch { /* privater Modus */ }
     renderScope();
+    paintLimits();
   });
   $("media-chips")?.addEventListener("click", (e) => {
     const chip = e.target.closest("[data-media]");
@@ -555,7 +607,10 @@ export function bindSearch() {
     mediaPick = chip.dataset.media || "all";
     try { localStorage.setItem(MEDIA_KEY, mediaPick); } catch { /* privater Modus */ }
     renderMedia();
+    paintLimits();
   });
+  // Am Rechner ist Platz: dort steht alles offen wie bisher.
+  $("search-fine").open = window.innerWidth > 900;
   document.querySelectorAll("[data-add]").forEach((b) => {
     b.addEventListener("click", () => {
       if (b.dataset.add === "cond") {
@@ -568,9 +623,9 @@ export function bindSearch() {
   });
   $("search-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    // Eine neue Frage faengt auf Seite eins an.
-    qbOffset = 0;
-    await runSearch();
+    // Tastatur am Handy zuklappen, sie läge sonst über den Treffern.
+    $("q-text").blur();
+    await search();
   });
   $("qb-to-atlas").addEventListener("click", async () => {
     const btn = $("qb-to-atlas");
