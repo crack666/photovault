@@ -53,6 +53,7 @@ from types import SimpleNamespace
 from typing import Any, Optional
 
 from ingest.identity import uid_of
+from ingest.caption_names import nach_aenderung
 from ingest.media import is_video
 from ingest.qdrant_writer import QdrantWriter
 
@@ -325,6 +326,9 @@ def apply_plan(client, plan: Plan, collection: str = "photos",
                       points_selector=PointIdsList(points=gone), wait=True)
 
     ids = sorted(pairs)
+    names = [pairs[k] for k in ids]
+    before = client.retrieve(collection_name=collection, ids=[plan.point_id],
+                             with_payload=["person_names", "caption_de", "caption_stale"])
     client.set_payload(
         collection_name=collection,
         payload={
@@ -332,7 +336,8 @@ def apply_plan(client, plan: Plan, collection: str = "photos",
             "face_boxes": [f.get("box") or [] for f in plan.new_faces if f.get("embedding")],
             # Wie `sync_photo_persons`: aus den Gesichtern abgeleitet.
             "person_ids": ids,
-            "person_names": [pairs[k] for k in ids],
+            "person_names": names,
+            **nach_aenderung((before[0].payload or {}) if before else {}, names),
             MARKER: plan.orientation,
         },
         points=[plan.point_id],

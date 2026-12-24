@@ -182,6 +182,10 @@ class PhotoRecord:
     caption_display: Optional[str] = None
     caption_source: Optional[str] = None
     caption_locked: bool = False
+    #: Beides aus `ingest/caption_names.py`: der Satz nennt alte Namen, die
+    #: Datei traegt noch den alten Satz.
+    caption_stale: list[str] = field(default_factory=list)
+    caption_file_due: bool = False
     text_embedding: Optional[list[float]] = None
     person_ids: list[str] = field(default_factory=list)
     person_names: list[str] = field(default_factory=list)
@@ -458,6 +462,7 @@ class IngestPipeline:
 
                             record.caption_de = structured.get("caption_de")
                             record.caption_source = "llm"
+                            record.caption_stale = []
                             record.scene_tags = merge_tags(
                                 record.scene_tags, structured.get("scene_tags") or [])
                     elif prior:
@@ -706,6 +711,7 @@ class IngestPipeline:
             if structured:
                 record.caption_de = structured.get("caption_de")
                 record.caption_source = "llm"
+                record.caption_stale = []
                 record.scene_tags = merge_tags(record.scene_tags,
                                                structured.get("scene_tags") or [])
 
@@ -785,6 +791,8 @@ class IngestPipeline:
         "caption_de",
         "caption_source",
         "caption_locked",
+        "caption_stale",
+        "caption_file_due",
         "annotations",
         "person_ids",
         "person_names",
@@ -1356,6 +1364,8 @@ def _apply_prior(record: PhotoRecord, prior: dict | None) -> None:
     record.person_ids = list(prior.get("person_ids") or [])
     record.person_names = list(prior.get("person_names") or [])
     record.annotations = list(prior.get("annotations") or [])
+    record.caption_stale = list(prior.get("caption_stale") or [])
+    record.caption_file_due = bool(prior.get("caption_file_due"))
     if prior.get("event_name"):
         record.event_name = prior["event_name"]
     record.event_excluded = bool(prior.get("event_excluded"))

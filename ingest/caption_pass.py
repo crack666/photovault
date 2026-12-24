@@ -30,6 +30,7 @@ import time
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
+from ingest.caption_names import FILE_DUE, STALE
 from ingest.captioner import Captioner, jpeg_b64, merge_tags, run_captions
 from ingest.gpu_tor import GpuBusy
 from ingest.gpu_tor import Pause as GpuPause
@@ -116,7 +117,11 @@ def build_filter(
     if skip_locked and not has_caption:
         must_not.append(FieldCondition(key="caption_locked", match=MatchValue(value=True)))
     if missing_only:
-        must_not.append(FieldCondition(key="caption_source", match=MatchValue(value="llm")))
+        # Offen ist auch ein Satz, der jemanden nennt, der nicht (mehr) drauf ist.
+        must.append(Filter(should=[
+            Filter(must_not=[FieldCondition(key="caption_source", match=MatchValue(value="llm"))]),
+            Filter(must_not=[IsEmptyCondition(is_empty=PayloadField(key=STALE))]),
+        ]))
     if has_caption:
         must_not.append(IsEmptyCondition(is_empty=PayloadField(key="caption_de")))
     if person:
@@ -255,6 +260,8 @@ def run(
         "selected": 0, "captioned": 0, "unreadable": 0, "failed": 0, "reembedded": 0,
         "exif_written": 0, "exif_skipped": 0, "exif_failed": 0,
     }
+    if write_exif and not (dry_run or exif_only):
+        _write_due_files(client, collection, stats)
     if exif_only:
         filter_args = {**filter_args, "missing_only": False, "has_caption": True}
     photos = select_photos(client, collection, limit=limit, **filter_args)
@@ -435,6 +442,8 @@ def _write_captions(client, collection: str, photos: list[Photo]) -> list[Photo]
                     "caption_source": "llm",
                     "scene_tags": photo.scene_tags,
                     "caption_display": caption_display(merged),
+                    STALE: [],
+                    FILE_DUE: False,
                 },
                 points=[photo.point_id],
                 wait=True,
@@ -457,6 +466,35 @@ def _changed_now(client, collection: str, photos: list[Photo]) -> set[str]:
             or list((p.payload or {}).get("person_names") or []) != used[str(p.id)]}
 
 
+def _write_due_files(client, collection: str, stats: dict) -> None:
+    """Saetze in die Datei nachziehen, in denen eine Person umbenannt wurde.
+
+    Die Oberflaeche aendert dabei nur den Index: ein Klick soll nicht
+    tausende Dateien auf dem NAS anfassen.
+    """
+    from qdrant_client.models import FieldCondition, Filter, MatchValue
+
+    offset = None
+    due: list[Photo] = []
+    while True:
+        batch, offset = client.scroll(
+            collection_name=collection, limit=256, offset=offset, with_vectors=False,
+            with_payload=True,
+            scroll_filter=Filter(must=[FieldCondition(key=FILE_DUE, match=MatchValue(value=True))]),
+        )
+        due.extend(Photo(p.id, p.payload) for p in batch if (p.payload or {}).get(FILE_DUE))
+        if offset is None:
+            break
+    for photo in due:
+        if photo.payload.get(STALE):
+            continue    # wird ohnehin neu beschrieben
+        failed = stats["exif_failed"]
+        _write_file_captions([photo], stats, client, collection)
+        if stats["exif_failed"] == failed:
+            client.set_payload(collection_name=collection, payload={FILE_DUE: False},
+                               points=[photo.point_id], wait=True)
+
+
 def _write_file_captions(photos: list[Photo], stats: dict, client=None,
                          collection: str = "photos") -> None:
     """Satz in die Datei — best effort, der Index ist schon geschrieben."""
@@ -465,7 +503,8 @@ def _write_file_captions(photos: list[Photo], stats: dict, client=None,
 
     for photo in photos:
         text = (photo.caption_de or (photo.payload or {}).get("caption_de") or "").strip()
-        if not text:
+        if not text or (not photo.caption_de and (photo.payload or {}).get(STALE)):
+            # Einen Satz mit falschem Namen nicht erst noch in die Datei tragen.
             stats["exif_skipped"] = stats.get("exif_skipped", 0) + 1
             continue
         from ingest.media import is_video

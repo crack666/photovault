@@ -75,6 +75,8 @@ def photo_detail(point_id: str) -> dict:
         "caption_de": unwrap_caption(p.get("caption_de")) or None,
         "caption_source": p.get("caption_source") or ("manual" if p.get("caption_locked") else "llm"),
         "caption_locked": bool(p.get("caption_locked")),
+        # Namen im Satz, die auf keinem Gesicht mehr stehen (`ingest/caption_names.py`).
+        "caption_stale": p.get("caption_stale") or [],
         "date": p.get("date"),
         "date_source": p.get("date_source"),
         "date_confidence": p.get("date_confidence"),
@@ -125,6 +127,7 @@ def set_caption(point_id: str, req: CaptionRequest) -> dict:
             "caption_de": text or None,
             "caption_source": "manual" if text else None,
             "caption_locked": bool(req.lock and text),
+            "caption_stale": [],
         },
         points=[point_id],
         wait=True,
@@ -350,7 +353,7 @@ def set_captions(req: BulkCaptionRequest) -> dict:
     q.set_payload(
         collection_name=PHOTOS,
         payload={"caption_de": text, "caption_source": "manual",
-                 "caption_locked": bool(req.lock)},
+                 "caption_locked": bool(req.lock), "caption_stale": []},
         points=req.photo_ids,
         wait=True,
     )

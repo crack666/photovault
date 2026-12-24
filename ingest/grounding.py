@@ -19,6 +19,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from ingest.caption_names import ohne_alte_namen
+
 MONTHS_DE = (
     "Januar", "Februar", "März", "April", "Mai", "Juni",
     "Juli", "August", "September", "Oktober", "November", "Dezember",
@@ -186,7 +188,7 @@ def grounded_document(payload: dict[str, Any]) -> str:
     if notes:
         lines.append(", ".join(str(n) for n in notes))
 
-    caption = payload.get("caption_de")
+    caption = ohne_alte_namen(payload)
     if caption:
         trimmed = caption_for_vector(str(caption), payload.get("date"))
         lines.append(trimmed or str(caption))
@@ -219,6 +221,7 @@ def record_payload(record) -> dict[str, Any]:
         "person_suggestions": getattr(record, "person_suggestions", None),
         "annotations": getattr(record, "annotations", None),
         "caption_de": getattr(record, "caption_de", None),
+        "caption_stale": getattr(record, "caption_stale", None),
         "scene_tags": getattr(record, "scene_tags", None),
         "event_name": getattr(record, "event_name", None),
     }

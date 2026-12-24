@@ -262,7 +262,11 @@ async function loadPhotoInfo(id, opts = {}) {
      ueberhaupt zu uebernehmen gibt: eine da, noch nicht gesperrt, nichts
      getippt. */
   $("lb-caption").dataset.stored = d.caption_de || "";
-  $("lb-cap-state").textContent = d.caption_locked
+  const alt = (d.caption_stale || []).join(", ");
+  $("lb-cap-state").textContent = alt
+    ? `nennt noch ${alt}, auf dem Bild so nicht benannt — ${d.caption_locked
+      ? "von Hand geschrieben, bitte selbst anpassen" : "wird beim nächsten Lauf neu beschrieben"}`
+    : d.caption_locked
     ? "von Hand — bleibt bei neuen Läufen erhalten"
     : (d.caption_de ? "vom Modell erzeugt" : "noch keine Beschreibung");
   updateKeepButton(Boolean(d.caption_locked));
