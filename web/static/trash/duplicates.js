@@ -57,19 +57,28 @@ async function find() {
 }
 
 async function mark(ids, trashed) {
-  await api("/api/trash", { method: "POST", body: JSON.stringify({ photo_ids: ids, trashed }) });
+  // `copies_only`: Die Liste kann alt sein. Der Server legt nur weg, was jetzt noch Kopie ist.
+  const r = await api("/api/trash", {
+    method: "POST", body: JSON.stringify({ photo_ids: ids, trashed, copies_only: trashed }),
+  });
   document.dispatchEvent(new CustomEvent("pv:trashed", { detail: { ids, trashed } }));
   await Promise.all([find(), changed()]);
+  return r;
 }
 
 async function discard(ids) {
+  let done;
   try {
-    await mark(ids, true);
+    done = await mark(ids, true);
   } catch (e) {
     notify(`Hat nicht geklappt: ${String(e.message || e).slice(0, 120)}`, { kind: "error" });
     return;
   }
-  notify(`${num(ids.length)} ${ids.length === 1 ? "Kopie" : "Kopien"} im Papierkorb. Je eine Datei bleibt.`,
+  const n = done.trashed;
+  const left = done.skipped
+    ? ` ${num(done.skipped)} blieben liegen: Seit dem Suchen hat sich dort etwas geändert.` : "";
+  if (!n) { notify(left.trim()); return; }
+  notify(`${num(n)} ${n === 1 ? "Kopie" : "Kopien"} im Papierkorb. Je eine Datei bleibt.${left}`,
          { undo: () => mark(ids, false) });
 }
 

@@ -429,13 +429,16 @@ Personen und hinter „Mehr“ der Rest.
   Quelle ab, deren Ordnername nach Handy klingt (`Handys`, `Smartphone`), sonst in der ersten
   Quelle. Ein anderer Ort geht mit `PHOTOVAULT_UPLOAD_DIR`; er muss unter einer
   Quelle liegen. Überschrieben wird nie: Gleicher Name mit anderem Inhalt bekommt
-  „(2)“, und was der Index schon kennt, wird nicht noch einmal abgelegt. Danach startet
+  „(2)“, und was schon im Archiv liegt, wird nicht noch einmal abgelegt. Danach startet
   „Jetzt einlesen“ denselben Lauf wie Schritt 1 unter Jobs. Android nimmt beim
   Auswählen im Browser oft den Aufnahmeort aus dem Bild; mit Ort kommt es übers Netzlaufwerk.
 - **Doppelte Dateien suchen** (im Papierkorb): nur bitgleiche Dateien, die gerade
   wirklich beide daliegen. Es bleibt die mit Namen, Notizen oder eigenem Text, dann die im
   Album. Die übrigen wandern in den Papierkorb. Kopien, an denen etwas hängt, das der anderen
-  fehlt, lässt der Sammelknopf liegen.
+  fehlt, lässt der Sammelknopf liegen: Namen, Notizen, ein eigenes Album, ein anderes
+  Datum, ein Live-Video, RAW oder eine Bearbeitungsdatei daneben. Beim Weglegen prüft der
+  Server noch einmal, ob das Original da ist. (Bis 24.12.2026 zählten Datum und
+  Begleitdateien nicht, und verglichen wurde der Hash vom ersten Einlesen.)
 
 ### Suche
 

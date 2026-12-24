@@ -29,7 +29,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 FIELDS = [
-    "file_path", "file_size", "content_sha256", "date", "taken_at", "kind", "duration_s",
+    "file_path", "file_size", "content_sha256", "file_sha256", "file_mtime",
+    "date", "date_source", "taken_at", "kind", "duration_s",
     "folder_name", "channel", "caption_de", "caption_display", "caption_locked",
     "person_ids", "person_names", "annotations", "event_name", "sequence_in_folder",
 ]
@@ -75,6 +76,8 @@ def _handwork(row: dict) -> set:
         out.add(("text", row.get("caption_de")))
     if row.get("event_name"):
         out.add(("serie", row["event_name"]))
+    if row.get("date_source") == "accepted":
+        out.add(("datum", row.get("date")))
     return out
 
 
@@ -179,7 +182,8 @@ def _keys(row: dict, st: os.stat_result) -> set:
 def _maybe_same(copy: dict, st: os.stat_result, keep: dict, keep_st: os.stat_result) -> str:
     """Dieselbe Freigabe, zweimal eingebunden, ist am Inode nicht zu erkennen."""
     a, b = Path(copy["file_path"]), Path(keep["file_path"])
-    if st.st_dev != keep_st.st_dev and a.parts[-2:] == b.parts[-2:]:
+    if st.st_dev != keep_st.st_dev and a.name == b.name and (
+            a.parent.name == b.parent.name or st.st_ino == keep_st.st_ino):
         return ("liegt auf einem anderen Laufwerk unter demselben Namen. Ist dort derselbe "
                 "Ordner zweimal eingebunden, wäre es dieselbe Datei")
     return ""
@@ -192,6 +196,58 @@ def _stat(row: dict) -> os.stat_result | None:
         return None
 
 
+def _bytes_key(row: dict) -> str | None:
+    """Hash der Datei, wie sie heute ist.
+
+    `content_sha256` bleibt nach dem Schreiben ins EXIF absichtlich stehen
+    (`ingest/identity.py`). Zwei frueher gleiche Fotos, von denen eines ein
+    berichtigtes Datum bekam, sind auf das Byte gleich gross und doch
+    verschieden.
+    """
+    return row.get("file_sha256") or row.get("content_sha256")
+
+
+def _touched(row: dict, st: os.stat_result) -> bool:
+    """Von aussen geaendert, seit der Hash entstand? PhotoVault selbst stellt
+    die Dateizeit nach jedem Schreiben wieder her."""
+    try:
+        then = datetime.fromisoformat(row["file_mtime"]).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return False
+    return abs(st.st_mtime - then) > 2
+
+
+class _Beside:
+    """Dateien, die dem Namen nach zu einem Foto gehoeren: das Video eines
+    Live-Fotos, das RAW, eine `.AAE` oder `.xmp`. Je Ordner einmal gelesen."""
+
+    def __init__(self) -> None:
+        self._dirs: dict[str, dict[str, set[str]]] = {}
+
+    def __call__(self, row: dict) -> set[str]:
+        """Die Endungen daneben, etwa `{".mov"}`."""
+        folder, name = os.path.split(row["file_path"])
+        if folder not in self._dirs:
+            by_stem: dict[str, set[str]] = {}
+            try:
+                for n in os.listdir(folder):
+                    stem, ext = os.path.splitext(n.casefold())
+                    by_stem.setdefault(stem, set()).add(ext)
+                    inner, mid = os.path.splitext(stem)
+                    if mid:   # `IMG_1.jpg.xmp`
+                        by_stem.setdefault(inner, set()).add(mid + ext)
+            except OSError:
+                logger.warning("Ordner nicht lesbar: %s", folder)
+            self._dirs[folder] = by_stem
+        stem, ext = os.path.splitext(name.casefold())
+        return self._dirs[folder].get(stem, set()) - {ext}
+
+
+def _stem(row: dict) -> str:
+    folder, name = os.path.split(row["file_path"])
+    return os.path.join(folder, os.path.splitext(name.casefold())[0])
+
+
 def _only_here(copy: dict, keep: dict) -> str:
     """Was mit dieser Kopie verloren ginge; leer heisst: nichts.
 
@@ -202,6 +258,9 @@ def _only_here(copy: dict, keep: dict) -> str:
     album = copy.get("folder_name")
     if _is_album(album) and album != keep.get("folder_name"):
         return f"gehört auch zum Album „{album}“"
+    if copy.get("date") and copy["date"] != keep.get("date") \
+            and keep.get("date_source") != "accepted":
+        return "hat ein anderes Datum"
     return ""
 
 
@@ -215,15 +274,16 @@ def duplicates(limit: int = 200) -> dict:
     gerade wirklich daliegen, gleich gross sind und nicht dieselbe sind.
     """
     by_hash: dict[str, list[dict]] = {}
-    for r in _rows():
-        if r.get("content_sha256") and r.get("file_path"):
-            by_hash.setdefault(r["content_sha256"], []).append(r)
-    groups, extra, freed = [], 0, 0
+    # Frisch: Mit einem gemerkten Stand gaelte ein eben Weggeworfenes als Original.
+    for r in _rows(fresh=True):
+        if (key := _bytes_key(r)) and r.get("file_path"):
+            by_hash.setdefault(key, []).append(r)
+    found: list[tuple] = []
     for rows in by_hash.values():
         if len(rows) < 2:
             continue
         rows.sort(key=_rank)
-        there = [(r, st) for r in rows if (st := _stat(r))]
+        there = [(r, st) for r in rows if (st := _stat(r)) and not _touched(r, st)]
         if len(there) < 2:
             continue
         keep, keep_stat = there[0]
@@ -234,15 +294,27 @@ def duplicates(limit: int = 200) -> dict:
                 continue
             seen |= _keys(r, st)
             copies.append((r, st))
-        if not copies:
-            continue
+        if copies:
+            found.append((keep, keep_stat, copies))
+
+    beside = _Beside()
+    kept = {_stem(keep) for keep, _, _ in found}
+    groups, extra, freed = [], 0, 0
+    for keep, keep_stat, copies in found:
+        def lone(copy: dict, keep: dict = keep) -> str:
+            # Zaehlt auch, wenn das Gegenstueck selbst doppelt ist, aber hier bleibt.
+            if beside(copy) - beside(keep) or _stem(copy) in kept:
+                return "daneben liegt eine Datei, die dazugehört (Live-Foto, RAW, Bearbeitung)"
+            return ""
+
         extra += len(copies)
         freed += sum(st.st_size for _, st in copies)
         groups.append({
             "keep": {**_item(keep), "folder": str(Path(keep["file_path"]).parent)},
             "copies": [{**_item(r), "folder": str(Path(r["file_path"]).parent),
                         "bytes": st.st_size,
-                        "extra": _only_here(r, keep) or _maybe_same(r, st, keep, keep_stat)}
+                        "extra": (_only_here(r, keep) or lone(r)
+                                  or _maybe_same(r, st, keep, keep_stat))}
                        for r, st in copies],
         })
     groups.sort(key=lambda g: g["keep"].get("date") or "", reverse=True)
@@ -328,7 +400,9 @@ def zip_stream(paths: list[str]) -> Iterator[bytes]:
 def download(album: Optional[str] = None, ids: str = "") -> StreamingResponse:
     """Ein Album oder eine Auswahl als ZIP, die Originale unveraendert."""
     if album:
-        rows = [r for r in _one_per_file(_rows()) if r.get("folder_name") == album]
+        # Erst das Album, dann die Doppelten, wie in der Ansicht. Andersherum fehlte
+        # hier jedes Foto, das auch in einem anderen Album liegt.
+        rows = _one_per_file([r for r in _rows() if r.get("folder_name") == album])
         title = album
     else:
         wanted = [i for i in ids.split(",") if i]
