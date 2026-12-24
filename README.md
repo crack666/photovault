@@ -283,6 +283,8 @@ Namen und alle Gesichtsvektoren. Wie weit die Adresse reicht, hängt vom Start a
   nach dem Start („Im LAN offen, ohne Anmeldung: …“). Deshalb nur in einem
   Netz betreiben, dem man traut — nicht im Gäste-WLAN, nicht mit Portfreigabe
   am Router.
+  Was jeder einzelne Weg auslöst und was ihn bremst, steht in [docs/endpunkte.md](docs/endpunkte.md);
+  ein Test meldet jeden neuen Weg ohne Eintrag.
 - **Lokal (`start-local.sh`)** hört der Server standardmäßig nur auf
   `127.0.0.1` (`API_HOST`). Von einem anderen Gerät geht es dann über
   Tailscale (unten).
