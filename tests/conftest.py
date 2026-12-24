@@ -12,6 +12,18 @@ from __future__ import annotations
 import os
 
 import pytest
+from fastapi.testclient import TestClient
+
+# Tests sitzen am Rechner selbst. Die Vorgabe `http://testserver` ist fuer PhotoVault
+# ein Geraet im Heimnetz, und das muss sich anmelden (api/heimnetz.py).
+_init = TestClient.__init__
+
+
+def _am_rechner(self, app, base_url="http://localhost", **kw):
+    _init(self, app, base_url=base_url, **kw)
+
+
+TestClient.__init__ = _am_rechner
 
 
 @pytest.fixture(autouse=True)

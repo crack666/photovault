@@ -91,11 +91,11 @@ class TestStartSh:
 
 @pytest.mark.skipif(not _powershell(), reason="Windows PowerShell fehlt")
 class TestStartPs1:
-    def _emit(self, sources: Path, out: Path, drives: str, gpu: bool = False) -> str:
+    def _emit(self, sources: Path, out: Path, drives: str, gpu: bool = False, lan: str = "") -> str:
         # WSL reicht Umgebungsvariablen nur an Windows-Programme weiter, die in
         # WSLENV stehen -- sonst kaeme der Schalter nie an.
-        env = {**os.environ, "PHOTOVAULT_TEST_GPU": "1" if gpu else "",
-               "WSLENV": (os.environ.get("WSLENV", "") + ":PHOTOVAULT_TEST_GPU").strip(":")}
+        env = {**os.environ, "PHOTOVAULT_TEST_GPU": "1" if gpu else "", "PHOTOVAULT_TEST_LAN": lan,
+               "WSLENV": (os.environ.get("WSLENV", "") + ":PHOTOVAULT_TEST_GPU:PHOTOVAULT_TEST_LAN").strip(":")}
         win = lambda p: _to_windows(p)
         subprocess.run(
             [_powershell(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", win(ROOT / "start.ps1"),
@@ -125,6 +125,13 @@ class TestStartPs1:
         assert 'source: "D:/Alt$$neu"' in yaml and "target: /host/d/Alt$$neu" in yaml
         assert "Screenshots" not in yaml and "still" not in yaml and "E:/" not in yaml
         assert "nvidia" not in yaml
+
+    def test_heimnetz_nur_auf_wunsch_und_nur_der_eingang_mit_passwort(self, tmp_path):
+        src = tmp_path / "sources.txt"
+        src.write_text("", encoding="utf-8")
+        assert "ports:" not in self._emit(src, tmp_path / "a.yml", "C")
+        an = self._emit(src, tmp_path / "b.yml", "C", lan="8044")
+        assert '- "0.0.0.0:8044:8001"' in an and 'PHOTOVAULT_LAN_PORT: "8044"' in an and ":8000" not in an
 
     def test_gpu_reservierung_nur_mit_gemessener_karte_und_dann_fuer_beide(self, tmp_path):
         src = tmp_path / "sources.txt"

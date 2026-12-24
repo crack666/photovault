@@ -135,12 +135,29 @@ ersten Lauf selbst, rund 1,5 GB. Mit NVIDIA-Karte rechnet ein neues Archiv die
 Szenen mit SigLIP 2 statt CLIP (seit 25.11.2026); das sind rund 4,5 GB Gewichte.
 
 **Aktualisieren** heißt: `start.bat`/`start.sh` noch einmal starten. Das holt
-das neue Image. Wechselt dabei die Qdrant-Fassung, kopiert das Startskript den
+das neue Image. Die Startdateien selbst kommen so nicht mit; dafür das ZIP neu
+herunterladen und über den alten Ordner entpacken (oder `git pull`). `.env`,
+`data/`, Fotos und Index bleiben dabei, wie sie sind. Wechselt dabei die Qdrant-Fassung, kopiert das Startskript den
 Index vorher in das Docker-Volume `photovault_qdrant_sicherung`; gelingt die
 Kopie nicht, bleibt die alte Fassung. Ein Archiv, das noch mit CLIP gerechnet
 ist, läuft unverändert weiter; mit NVIDIA-Karte bietet die Jobs-Seite
 „Bildsuche auf SigLIP 2 umstellen“ an. Solange der Lauf nicht fertig ist,
 bleibt die Suche bei CLIP.
+
+> **Neu seit 24.12.2026, bitte einmal lesen, wenn du PhotoVault schon benutzt:**
+>
+> - **Vom Handy geht es erst wieder mit Passwort.** Bisher konnte jedes Gerät in
+>   deinem WLAN alle Fotos sehen und sogar löschen. Jetzt ist PhotoVault nur noch
+>   an dem Rechner offen, auf dem es läuft; dort ändert sich nichts. Fürs Handy:
+>   neue Fassung über den alten Ordner entpacken, `start.bat lan` (macOS/Linux:
+>   `bash start.sh lan`) ausführen, auf der Seite, die sich öffnet, ein Passwort
+>   wählen und den QR-Code abfotografieren. Die Adresse fürs Handy ist eine neue.
+> - **Auch die Datenbank daneben ist zu** (Qdrant, Ollama). Das gilt erst mit den
+>   neuen Startdateien, nicht schon mit dem neuen Image.
+> - **Am Handy benutzbar:** Fotos als Startseite, Doppelte finden, Album
+>   herunterladen, Handyfotos hereinholen.
+> - Namen, Alben, Beschreibungen und Papierkorb bleiben. Es muss nichts neu
+>   eingelesen werden, und es braucht kein weiteres Programm.
 
 
 ## Loslegen
@@ -268,33 +285,51 @@ die Bildbeschreibungen weg; die kommen später und dauern deutlich länger.
 
 ### Von einem anderen Gerät aus
 
-**Es gibt keine Anmeldung.** Wer die Adresse erreicht, sieht alle Fotos, alle
-Namen und alle Gesichtsvektoren. Wie weit die Adresse reicht, hängt vom Start ab:
+Ab Werk ist PhotoVault **nur an dem Rechner erreichbar, auf dem es läuft**, und
+fragt dort nach nichts. Fürs Handy im eigenen WLAN schaltest du das Heimnetz ein:
 
-- **Docker (`start.bat` / `start.sh`)** veröffentlicht die Ports auf **allen
-  Schnittstellen**, also im ganzen LAN — gewollt, damit das Handy im WLAN
-  rankommt (`http://<ip-des-rechners>:8000`). Laut `docker-compose.yml` sind das:
-  - API samt Oberfläche: `API_PORT`, Vorgabe **8000**
-  - Qdrant: `QDRANT_PORT`, Vorgabe **6333** — ohne Schlüssel und **beschreibbar**:
-    wer ihn erreicht, kann den Index lesen, ändern und löschen
-  - Ollama: `OLLAMA_PORT`, Vorgabe **11434** — nur mit dem Profil `ollama`
-    (`COMPOSE_PROFILES=ollama`, setzt das Startskript von sich aus)
+1. Im PhotoVault-Ordner `start.bat lan` ausführen (macOS/Linux: `bash start.sh lan`).
+2. Auf der Seite, die sich öffnet (`http://localhost:8000/heimnetz`), ein Passwort wählen.
+3. QR-Code mit dem Handy abfotografieren, anmelden, zum Startbildschirm hinzufügen.
 
-  Die tatsächlichen Nummern stehen in der `.env`; die Startskripte nennen sie
-  nach dem Start („Im LAN offen, ohne Anmeldung: …“). Deshalb nur in einem
-  Netz betreiben, dem man traut — nicht im Gäste-WLAN, nicht mit Portfreigabe
-  am Router.
-  Was jeder einzelne Weg auslöst und was ihn bremst, steht in [docs/endpunkte.md](docs/endpunkte.md);
-  ein Test meldet jeden neuen Weg ohne Eintrag.
-- **Lokal (`start-local.sh`)** hört der Server standardmäßig nur auf
-  `127.0.0.1` (`API_HOST`). Von einem anderen Gerät geht es dann über
-  Tailscale (unten).
+Fragt Windows nach der Firewall, „Private Netzwerke“ erlauben. Ausschalten:
+`start.bat lan-aus`. Das Handy bleibt angemeldet, bis es 180 Tage niemand benutzt;
+„Alle Geräte abmelden“ steht auf derselben Seite. Ohne Browser am Rechner setzt
+`docker compose exec api python -m api.zugang` das Passwort.
+
+Was dabei gilt (`api/heimnetz.py`):
+
+- **Zwei Eingänge.** `API_PORT` (Vorgabe 8000) hängt nur an `127.0.0.1`, ohne
+  Anmeldung. Das Heimnetz kommt über `PHOTOVAULT_LAN_PORT` (Vorgabe 8044, nur
+  IPv4), und dort antwortet ohne Anmeldung nur die Anmeldeseite. Qdrant und Ollama
+  hängen immer nur an `127.0.0.1`. (Bis 24.12.2026 standen alle drei im ganzen
+  LAN offen, Qdrant sogar beschreibbar.)
+- **Passwort** als scrypt-Hash in `data/heimnetz.json`, je Gerät ein eigener
+  Schlüssel, auch nur als Hash. Nach fünf Fehlversuchen wächst die Wartezeit.
+- **Nur privates Netz.** Aufrufe von öffentlichen Adressen oder unter der
+  öffentlichen Adresse des Routers bekommen 403. Hinter Docker Desktop und der
+  Windows-Portweiterleitung ist der Absender nicht zu erkennen, dort zählt nur
+  die aufgerufene Adresse. Also trotzdem: keine Portfreigabe am Router.
+- **Ohne https.** Bilder und Passwort laufen lesbar durch das eigene WLAN; nimm ein
+  Passwort, das du sonst nirgends benutzt. Der Knopf „Teilen“ erscheint deshalb am Handy nicht:
+  Browser erlauben ihn nur über https, und das gibt es für eine Adresse im Heimnetz
+  nicht ohne Warnseiten oder einen fremden Dienst. Stattdessen „Herunterladen“ und
+  aus der Galerie teilen.
+
+Was jeder einzelne Weg auslöst und was ihn bremst, steht in [docs/endpunkte.md](docs/endpunkte.md);
+ein Test meldet jeden neuen Weg ohne Eintrag.
+
+Ohne Docker heißt es `./start-local.sh lan` und `lan-aus`. Läuft das in WSL2 im
+NAT-Modus, erreicht das Handy nur Windows; das Skript nennt dann die zwei Befehle
+für Weiterleitung und Firewall, die einmal als Administrator nötig sind.
 
 PhotoVault antwortet nur unter Adressen des eigenen Netzes: IP, Rechnername,
 `.local`, `.lan`, `.ts.net` und ähnliche (seit 23.12.2026). So kann
-keine fremde Webseite über den Browser zugreifen. Wer eine eigene Domain davorhängt
-oder den vollen Namen aus dem Router benutzt, trägt ihn in `PHOTOVAULT_HOSTS` ein (mehrere mit Komma), sonst kommt ein 403.
-Im Docker-Verbund steht das in der `.env`, lokal in `~/.config/photovault/runtime` (dort wirkt es erst seit 24.12.2026).
+keine fremde Webseite über den Browser zugreifen. Wer eine eigene Domain davorhängt,
+trägt sie in `PHOTOVAULT_HOSTS` ein (mehrere mit Komma), sonst kommt ein 403.
+Unter diesen Namen fragt der Eingang auf `127.0.0.1` **nicht** nach dem Passwort: Der Vorbau
+muss selbst prüfen, wer hineindarf. Im Docker-Verbund steht das in der `.env`, lokal in
+`~/.config/photovault/runtime` (dort wirkt es erst seit 24.12.2026).
 
 Mit [Tailscale](https://tailscale.com) wird es ohne Portfreigabe im eigenen
 Netz erreichbar, und die Zugangskontrolle übernimmt Tailscale:
@@ -313,8 +348,7 @@ tailscale serve --http=8000 off
 
 Läuft der Server in WSL2 im Standard-NAT-Modus, genügt das trotzdem: der
 Proxy verbindet sich auf Windows-`localhost`, und WSLs `localhostForwarding`
-leitet von dort in die VM. `--host 0.0.0.0` allein hilft dagegen nicht — von
-außen kommt ohne Portproxy nichts in die WSL-VM hinein.
+leitet von dort in die VM.
 
 ### Wenn etwas klemmt
 
@@ -323,6 +357,7 @@ außen kommt ohne Portproxy nichts in die WSL-VM hinein.
 | „Docker laeuft nicht" | Docker Desktop öffnen und warten, bis das Symbol ruhig steht. Startet Docker Desktop selbst nicht: Virtualisierung im BIOS („SVM Mode" / „VT-x"), dann `wsl --update` |
 | Port 8000 belegt | `start.bat` nimmt selbst den nächsten freien; sonst in `.env` `API_PORT=8080` setzen |
 | „Docker sieht die Grafikkarte nicht" | Docker Desktop → Settings → General → „Use the WSL 2 based engine"; NVIDIA-Treiber ab 580, `wsl --update`, Neustart. Eine `.wslconfig` braucht es **nicht** — die Durchreichung kommt vom Windows-Treiber (gemessen 20.09.2026: `docker run --gpus all … nvidia-smi -L` ohne jeden Eintrag) |
+| Handy erreicht PhotoVault nicht | `start.bat lan` ausgeführt? Gleiches WLAN, kein Gäste-WLAN? Dann die Firewall des Rechners: Port 8044 für private Netze erlauben |
 | Nichts wird gefunden | im Wizard oder unter Jobs die Ordner anhaken — die Pfade beginnen mit `/host/…`, nicht mit `D:\` |
 | Seite lädt nicht | `docker compose logs api` zeigt, woran es liegt |
 | NAS erscheint nicht in der Ordnerliste | `docker compose logs api` — meist Benutzer/Passwort; `data/nas-volumes.yml` enthält die Definition |
@@ -844,7 +879,7 @@ Von Hand geht es weiterhin:
 
 ```bash
 # API
-python -m uvicorn api.main:app --host 0.0.0.0 --port 8000
+python -m api.server --port 8000
 
 # Ingest ohne Vision (schnell, Metadaten+Face+CLIP)
 python -m ingest.pipeline --source /mnt/photo/Fotos --skip-caption
@@ -1145,7 +1180,7 @@ inklusive), denselben Weg nativ und im API-Container. `pkill` auf dem Host
 würde im Container niemanden finden; PID 1 dort ist uvicorn und bleibt unangetastet.
 
 Was gestartet werden darf, steht in `api.routes.jobs.RUNNABLE` und nirgends
-sonst. Die Oberfläche hat keine Anmeldung; diese Liste ist die einzige
+sonst. Am Rechner selbst gibt es keine Anmeldung; diese Liste ist dort die einzige
 Schranke. Aufgerufen wird ohne Shell, und jedes Argument entsteht im Server
 aus einem getippten Feld. Zwei Läufe, die beide die Grafikkarte brauchen,
 startet sie nicht gleichzeitig — das macht beide langsamer, nicht schneller.

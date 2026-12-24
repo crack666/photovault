@@ -5,6 +5,8 @@ export async function api(path, opts) {
     headers: { "Content-Type": "application/json", ...(opts && opts.headers) },
     ...opts,
   });
+  // Am Handy abgemeldet (api/heimnetz.py). Am Rechner selbst kommt das nie vor.
+  if (res.status === 401) location.assign(`/anmelden?weiter=${encodeURIComponent(location.pathname + location.search)}`);
   if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
   return res.json();
 }

@@ -6,12 +6,14 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from api import heimnetz
 from api.routes import (
     albums,
     atlas,
@@ -29,6 +31,7 @@ from api.routes import (
     trash,
     upload,
 )
+from api.routes import heimnetz as heimnetz_route
 
 logger = logging.getLogger(__name__)
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -42,9 +45,10 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="PhotoVault API", version="0.1.0", description="Lokale Foto-Suche", lifespan=lifespan)
+_ORIGINS = ("http://localhost:3000", "http://127.0.0.1:8000", "http://localhost:8000")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:8000", "http://localhost:8000"],
+    allow_origins=list(_ORIGINS),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -57,15 +61,13 @@ _LOCAL_SUFFIXES = (".localhost", ".local", ".lan", ".internal", ".home.arpa", ".
 def host_allowed(header: str) -> bool:
     """Wurde PhotoVault unter einer Adresse des eigenen Netzes angesprochen?
 
-    Es gibt keine Anmeldung, die Grenze ist das Netz. Eine fremde Webseite kann
+    Am Rechner selbst gibt es keine Anmeldung. Eine fremde Webseite kann
     ihren eigenen Namen aber auf 127.0.0.1 zeigen lassen; fuer den Browser ist
     das dann dieselbe Seite, und sie liest Fotos und leert den Papierkorb.
     Verraten wird sie vom Namen im Host-Kopf. Erlaubt: IP-Adressen, Namen ohne
     Punkt, die ueblichen Heimnetz-Endungen und was `PHOTOVAULT_HOSTS` nennt.
     """
-    host = header.strip().lower()
-    host = host[1:].split("]")[0] if host.startswith("[") else host.rsplit(":", 1)[0]
-    host = host.rstrip(".")
+    host = heimnetz.hostname(header)
     try:
         ipaddress.ip_address(host)
         return True
@@ -83,7 +85,35 @@ async def only_known_hosts(request: Request, call_next):
     if not host_allowed(host):
         return JSONResponse({"detail": f"Unbekannte Adresse {host!r}. Eigene Domain? "
                                        "In PHOTOVAULT_HOSTS eintragen."}, status_code=403)
-    return await call_next(request)
+    if heimnetz.foreign_page(request.method, request.headers, _ORIGINS):
+        return JSONResponse({"detail": "Aufruf von einer fremden Webseite abgelehnt."}, status_code=403)
+    if not heimnetz.needs_login(request.scope, host):
+        return await call_next(request)
+    return await _heimnetz_door(request, call_next)
+
+
+async def _heimnetz_door(request: Request, call_next) -> Response:
+    """Aus dem Heimnetz: nur private Adressen, nur mit Anmeldung (api/heimnetz.py)."""
+    if heimnetz.from_outside(request.scope, request.headers):
+        return JSONResponse({"detail": "PhotoVault antwortet nur im eigenen Netz."}, status_code=403)
+    # Der Pfad, nach dem auch die Routen gehen. `request.url` setzt Starlette aus dem
+    # Host-Kopf zusammen; mit `Host: rechner/anmelden?` hiesse jeder Weg `/anmelden`.
+    path = request.scope["path"]
+    renew = False
+    if path not in heimnetz.OFFEN:
+        known, renew = heimnetz.session(request.cookies.get(heimnetz.COOKIE))
+        if not known:
+            if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
+                query = request.scope.get("query_string", b"").decode("latin-1")
+                back = f"{path}?{query}" if query else path
+                return RedirectResponse(f"/anmelden?weiter={quote(back, safe='')}", status_code=303)
+            return JSONResponse({"detail": "Bitte anmelden."}, status_code=401)
+    response = await call_next(request)
+    if renew:
+        heimnetz_route.put_cookie(response, request, request.cookies[heimnetz.COOKIE])
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "same-origin"
+    return response
 
 
 app.include_router(search.router, prefix="/api/search", tags=["search"])
@@ -101,6 +131,7 @@ app.include_router(capabilities.router, prefix="/api/capabilities", tags=["capab
 app.include_router(trash.router, prefix="/api/trash", tags=["trash"])
 app.include_router(atlas.router, prefix="/api/atlas", tags=["atlas"])
 app.include_router(setup.router, prefix="/api/setup", tags=["setup"])
+app.include_router(heimnetz_route.router, prefix="/api/heimnetz", tags=["heimnetz"])
 
 
 @app.get("/api/health")
@@ -135,6 +166,25 @@ def ui_jobs():
     if not page.is_file():
         return {"status": "ok", "ui": False}
     return FileResponse(page, headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/heimnetz")
+def ui_heimnetz():
+    return FileResponse(WEB_DIR / "heimnetz.html", headers={"Cache-Control": "no-cache", "X-Frame-Options": "DENY"})
+
+
+@app.get("/anmelden")
+def ui_login() -> HTMLResponse:
+    page = (WEB_DIR / "anmelden.html").read_text(encoding="utf-8")
+    page = page.replace("{{bereit}}", "ja" if heimnetz.password_set() else "nein")
+    page = page.replace("{{port}}", str(heimnetz.pc_port()))
+    return HTMLResponse(page, headers={"Cache-Control": "no-store"})
+
+
+@app.get("/manifest.webmanifest")
+def ui_manifest():
+    return FileResponse(WEB_DIR / "manifest.webmanifest", media_type="application/manifest+json",
+                        headers={"Cache-Control": "no-cache"})
 
 
 class FreshStatic(StaticFiles):

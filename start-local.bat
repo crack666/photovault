@@ -50,6 +50,8 @@ if %RC% NEQ 0 (
 
 if /i "%ACTION%"=="start" goto browser
 if /i "%ACTION%"=="restart" goto browser
+if /i "%ACTION%"=="lan" start "" http://localhost:8000/heimnetz
+if /i "%ACTION%"=="lan" pause
 endlocal & exit /b 0
 
 :browser

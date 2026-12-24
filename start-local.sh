@@ -25,6 +25,8 @@
 #   ./start-local.sh stop       beenden
 #   ./start-local.sh restart    beenden und neu starten
 #   ./start-local.sh logs       die letzten Zeilen zeigen
+#   ./start-local.sh lan        auch vom Handy im Heimnetz, mit Passwort (startet neu)
+#   ./start-local.sh lan-aus    wieder nur auf diesem Rechner (startet neu)
 set -u
 
 cd "$(dirname "$0")" || exit 1
@@ -47,7 +49,7 @@ _load_runtime() {
             key="${line%%=*}"
             val="${line#*=}"
             case "${key}" in
-                PHOTO_DIR|API_PORT|API_HOST|QDRANT_URL|LITELLM_URL|PHOTOVAULT_LLM|PHOTOVAULT_HOSTS|PHOTOVAULT_UPLOAD_DIR|OLLAMA_URL|VENV)
+                PHOTO_DIR|API_PORT|API_HOST|QDRANT_URL|LITELLM_URL|PHOTOVAULT_LLM|PHOTOVAULT_HOSTS|PHOTOVAULT_UPLOAD_DIR|OLLAMA_URL|PHOTOVAULT_LAN_PORT|VENV)
                     eval "if [ -z \"\${${key}:-}\" ]; then ${key}=\"\${val}\"; fi"
                     ;;
             esac
@@ -64,6 +66,10 @@ API_PORT="${API_PORT:-8000}"
 QDRANT_URL="${QDRANT_URL:-http://127.0.0.1:6333}"
 VENV="${VENV:-$HOME/.venvs/photovault}"
 LOG="logs/uvicorn.log"
+# Heimnetz: an, solange es diese Datei gibt (`lan` legt sie an).
+LAN_FLAG="data/heimnetz.an"
+LAN_PUBLIC="${PHOTOVAULT_LAN_PORT:-8044}"
+unset PHOTOVAULT_LAN_PORT
 
 # Wo die Vorschaubilder liegen.
 #
@@ -126,7 +132,7 @@ laeuft() { curl -sf -m 2 -o /dev/null "http://${API_HOST}:${API_PORT}/"; }
 # Projekten so, und `stop` beendete sie bis 23.12.2026 alle mit.
 pids() {
     local p
-    for p in $(pgrep -f "uvicorn api.main:app" 2>/dev/null); do
+    for p in $(pgrep -f "uvicorn api.main:app|-m api.server" 2>/dev/null); do
         [ "$(readlink "/proc/${p}/cwd" 2>/dev/null)" = "$(pwd -P)" ] || continue
         case "$(basename "$(readlink "/proc/${p}/exe" 2>/dev/null)")" in
             python*) echo "${p}" ;;
@@ -229,6 +235,30 @@ pruefe_litellm() {
     fi
 }
 
+# WSL im NAT-Modus steht hinter Windows: das Handy erreicht nur Windows, und
+# das reicht einen Port nach 127.0.0.1 weiter. Ein anderer Port als draussen,
+# sonst streiten sich Weiterleitung und WSL um denselben.
+wsl_nat() {
+    grep -qi microsoft /proc/version 2>/dev/null || return 1
+    [ "$(wslinfo --networking-mode 2>/dev/null || echo nat)" != "mirrored" ]
+}
+lan_addresses() {
+    if grep -qi microsoft /proc/version 2>/dev/null; then
+        powershell.exe -NoProfile -Command '(Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway }).IPv4Address.IPAddress' 2>/dev/null </dev/null | tr -d '\r'
+    else
+        ip -4 route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p'
+    fi
+}
+lan_hinweis() {
+    ok "Heimnetz: an, Port ${LAN_PUBLIC}, nur mit Passwort. Adresse und QR-Code: http://localhost:${API_PORT}/heimnetz"
+    wsl_nat || return 0
+    echo "     Einmalig noetig, in einer PowerShell als Administrator:"
+    echo "       netsh interface portproxy add v4tov4 listenaddress=0.0.0.0 listenport=${LAN_PUBLIC} connectaddress=127.0.0.1 connectport=$((LAN_PUBLIC + 1))"
+    echo "       New-NetFirewallRule -DisplayName 'PhotoVault Heimnetz' -Direction Inbound -Protocol TCP -LocalPort ${LAN_PUBLIC} -Profile Private -RemoteAddress LocalSubnet -Action Allow"
+    echo "     Zuruecknehmen: netsh interface portproxy delete v4tov4 listenaddress=0.0.0.0 listenport=${LAN_PUBLIC}"
+    echo "                    Remove-NetFirewallRule -DisplayName 'PhotoVault Heimnetz'"
+}
+
 # --- Befehle -----------------------------------------------------------------
 
 tu_status() {
@@ -275,12 +305,19 @@ tu_start() {
     pruefe_litellm
     echo
     mkdir -p logs
-    nohup "${VENV}/bin/python" -m uvicorn api.main:app \
-        --host "${API_HOST}" --port "${API_PORT}" >> "${LOG}" 2>&1 &
+    local lan=()
+    if [ -e "${LAN_FLAG}" ]; then
+        export PHOTOVAULT_LAN_PORT="${LAN_PUBLIC}"
+        lan_addresses > data/heimnetz-adressen.txt
+        if wsl_nat; then lan=(--lan-host 127.0.0.1 --lan-port "$((LAN_PUBLIC + 1))")
+        else lan=(--lan-host 0.0.0.0 --lan-port "${LAN_PUBLIC}"); fi
+    fi
+    nohup "${VENV}/bin/python" -m api.server \
+        --host "${API_HOST}" --port "${API_PORT}" ${lan[@]+"${lan[@]}"} >> "${LOG}" 2>&1 &
     disown
     printf '  starte '
     for _ in $(seq 1 40); do
-        laeuft && { echo " ok"; echo; ok "http://${API_HOST}:${API_PORT}"; return 0; }
+        laeuft && { echo " ok"; echo; ok "http://${API_HOST}:${API_PORT}"; [ -e "${LAN_FLAG}" ] && lan_hinweis; return 0; }
         printf '.'
         sleep 1
     done
@@ -295,6 +332,8 @@ case "${1:-start}" in
     stop)    tu_stop ;;
     restart) tu_stop; tu_start ;;
     status)  tu_status ;;
+    lan)     touch "${LAN_FLAG}"; tu_stop; tu_start ;;
+    lan-aus) rm -f "${LAN_FLAG}"; tu_stop; tu_start ;;
     logs)    tail -n "${2:-40}" "${LOG}" ;;
-    *)       echo "  Bekannt: start | stop | restart | status | logs"; exit 2 ;;
+    *)       echo "  Bekannt: start | stop | restart | status | logs | lan | lan-aus"; exit 2 ;;
 esac
