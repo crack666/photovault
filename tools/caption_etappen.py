@@ -36,6 +36,11 @@ from ingest.gpu_tor import GpuBusy
 
 logger = logging.getLogger("etappen")
 
+#: Speicher (Commit), den eine Etappe zusaetzlich braucht; das Tor verlangt 10 GB
+#: mehr, ohne Angabe 45 (#97). Geschaetzt, nicht gemessen: die Datei des
+#: 27B-Modells hat 17 GB. Der Wert gilt auch fuer das Neurechnen der Karte.
+BEDARF_GB = 17
+
 FERTIG, FEHLER, REST, TOR_ZU = 0, 1, 3, 75
 
 #: Was aus `ingest.caption_pass` ins Protokoll darf: Vorlagen, die nur Zahlen
@@ -66,7 +71,7 @@ class Tor:
 
     def reservieren(self, grund: str, minuten: int) -> tuple[bool, str]:
         code, text = self._ruf("reservieren", "-Von", self.von, "-Grund", grund,
-                               "-Minuten", str(minuten))
+                               "-Minuten", str(minuten), "-BedarfGb", str(BEDARF_GB))
         if code not in (0, 1):
             raise RuntimeError(f"gpu-tor.ps1 Exit {code}: {text}")
         return code == 0, text
