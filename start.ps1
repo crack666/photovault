@@ -9,6 +9,8 @@ PhotoVault starten -- der Weg fuer neue Nutzer unter Windows.
     start.bat setup      Assistent erzwingen, auch wo eine lokale Installation liegt
     start.bat lan        auch vom Handy im Heimnetz erreichbar machen, mit Passwort
     start.bat lan-aus    wieder nur auf diesem Rechner
+    start.bat zurueck    nach einem Update zur vorigen Fassung, bis "aktuell"
+    start.bat aktuell    wieder die neueste Fassung
 
 Was dieses Skript tut, und warum es das tut:
 
@@ -85,6 +87,11 @@ function Set-EnvValue([string]$Key, [string]$Value) {
 }
 
 function Test-PortFree([int]$Port) {
+    # Erst fragen, ob jemand antwortet: Ports, die Docker veroeffentlicht, haengen
+    # unter Windows an [::], und daneben gelingt ein Bind auf 127.0.0.1. Der Port
+    # galt dann als frei, und `compose up` scheiterte an "port is already allocated".
+    $c = [System.Net.Sockets.TcpClient]::new()
+    try { if ($c.ConnectAsync("127.0.0.1", $Port).Wait(300) -and $c.Connected) { return $false } } catch {} finally { $c.Dispose() }
     try {
         $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $Port)
         $l.Start(); $l.Stop(); return $true
@@ -347,7 +354,7 @@ Write-Host ""
 
 if ($Action -eq "stop") { Compose down; exit $LASTEXITCODE }
 if ($Action -eq "status") { Compose ps; exit $LASTEXITCODE }
-if ($Action -notin @("start", "restart", "lan", "lan-aus")) { Bad "Unbekannt: $Action (start, stop, status, restart, setup, lan, lan-aus)"; exit 2 }
+if ($Action -notin @("start", "restart", "lan", "lan-aus", "zurueck", "aktuell")) { Bad "Unbekannt: $Action (start, stop, status, restart, setup, lan, lan-aus, zurueck, aktuell)"; exit 2 }
 
 if (-not (Test-Docker)) { exit 1 }
 
@@ -398,6 +405,19 @@ if ($useGpu) {
     elseif ($vram -gt 0) { Warn "Grafikkarte gefunden, aber Treiber $driver ist aelter als $MinDriver (CUDA 13) -- Gesichter und CLIP rechnet der Prozessor. NVIDIA-Treiber aktualisieren, dann start.bat erneut." }
     else { Say "Keine NVIDIA-Grafikkarte gefunden -- alles rechnet der Prozessor." }
 }
+
+# --- Zur vorigen Fassung zurueck, und wieder nach vorn -----------------------
+$ImageRepo = "ghcr.io/crack666/photovault"
+if ($Action -eq "zurueck") {
+    & docker image inspect "$($ImageRepo):vorher" *> $null
+    if ($LASTEXITCODE -ne 0) { Bad "Keine vorige Fassung da. Es gibt sie erst nach dem naechsten Update."; exit 1 }
+    Set-EnvValue "PHOTOVAULT_FASSUNG" "vorher"
+}
+if ($Action -eq "aktuell") { Set-EnvValue "PHOTOVAULT_FASSUNG" "" }
+$envMap = Read-EnvFile
+$pinned = $envMap["PHOTOVAULT_FASSUNG"] -eq "vorher"
+if ($pinned) { Set-EnvValue "PHOTOVAULT_IMAGE_TAG" "vorher" }
+
 $port = if ($envMap["API_PORT"]) { [int]$envMap["API_PORT"] } else { 8000 }
 $url = "http://localhost:$port"
 # Fuer die Abfragen des Skripts: Docker lauscht nur auf 127.0.0.1, und `localhost`
@@ -439,7 +459,9 @@ New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 if ($script:LanPort) { Write-LanAddress }
 Set-ComposeFiles
 # Ollama darf die Karte auch mit aelterem Treiber nutzen; die API nur mit CUDA 13.
-$chosen = Write-Override $wantGpu $useGpu
+# @(): bei genau einem Ordner gibt PowerShell ein einzelnes Objekt zurueck, und das
+# hat in 5.1 kein `.Count` -- das Skript meldete "keine Ordner" und band nichts ein.
+$chosen = @(Write-Override $wantGpu $useGpu)
 $drives = Get-FixedDrives
 Ok ("Laufwerke lesend: " + (($drives | ForEach-Object { "$($_):" }) -join " "))
 if ($chosen.Count) { Ok ("Beschreibbar: " + (($chosen | ForEach-Object { $_.Host }) -join ", ")) }
@@ -451,13 +473,32 @@ if ($Action -eq "restart") { Compose down }
 # ab, wenn die Registry "denied" sagt (gemessen beim ersten Fremden, als
 # das Paket auf GHCR noch nicht oeffentlich war). Ist das Image nach dem Bau
 # lokal da, zieht `up` nichts mehr.
-Say "Hole das fertige Image (falls vorhanden) ..."
-Compose pull api *> $null
-if ($LASTEXITCODE -ne 0) {
-    Say "Kein fertiges Image erreichbar -- baue selbst. Beim ersten Mal 5-15 Minuten, je nach Leitung."
-    Compose build api
-    if ($LASTEXITCODE -ne 0) { Bad "Bau fehlgeschlagen. Die Meldung oben sagt meist, warum."; exit 1 }
+# Die Ausgabe bleibt sichtbar: beim ersten Mal ist das 1 GB (mit NVIDIA-Karte 4 GB),
+# und bis 25.12.2026 stand dabei minutenlang nur eine Zeile da.
+function Update-Image {
+    $image = Compose config --images api 2>$null | Where-Object { $_ -match 'photovault' } | Select-Object -First 1
+    $before = & docker image inspect -f '{{.Id}}' $image 2>$null
+    if ($before) {
+        & docker tag $image "$($ImageRepo):zuletzt"
+        Say "Suche nach einer neuen Fassung ..."
+    } else { Say ("Lade PhotoVault herunter, rund " + $(if ($useGpu) { "4 GB" } else { "1 GB" }) + ". Das dauert ein paar Minuten ...") }
+    Compose pull api | Out-Host
+    if ($LASTEXITCODE -ne 0 -and $before) {
+        Warn "Keine Verbindung zum Download -- PhotoVault startet mit der vorhandenen Fassung."
+    } elseif ($LASTEXITCODE -ne 0) {
+        Say "Kein fertiges Image erreichbar -- baue selbst. Beim ersten Mal 5-15 Minuten, je nach Leitung."
+        Compose build api | Out-Host
+        if ($LASTEXITCODE -ne 0) { Bad "Bau fehlgeschlagen. Die Meldung oben sagt meist, warum."; exit 1 }
+    }
+    if (-not $before) { return }
+    # Die abgeloeste Fassung aufheben, damit `start.bat zurueck` sie findet.
+    if ((& docker image inspect -f '{{.Id}}' $image 2>$null) -ne $before) {
+        & docker tag "$($ImageRepo):zuletzt" "$($ImageRepo):vorher"
+        Ok "Neue Fassung geladen. Klemmt etwas: start.bat zurueck"
+    }
+    & docker rmi "$($ImageRepo):zuletzt" *> $null
 }
+if ($pinned) { Warn "Vorige Fassung, ohne Updates. Wieder die neueste: start.bat aktuell" } else { Update-Image }
 # Wechselt die Qdrant-Fassung, zieht Qdrant seinen Speicher beim Start um --
 # ohne Weg zurueck. Deshalb vorher das Volume kopieren; klappt das nicht,
 # bleibt die alte Fassung, statt ohne Sicherung umzuziehen.
@@ -530,7 +571,7 @@ if ($step -notin @("sources-done", "done")) {
     Warn "Zwei Stunden ohne Ordnerwahl -- beim naechsten start.bat werden gewaehlte Ordner beschreibbar."
     exit 0
 }
-$chosen = Write-Override $wantGpu $useGpu
+$chosen = @(Write-Override $wantGpu $useGpu)
 Set-ComposeFiles
 if ($chosen.Count) { Ok ("Beschreibbar einbinden: " + (($chosen | ForEach-Object { $_.Host }) -join ", ")) }
 elseif (Test-Path -LiteralPath $NasFile) { Ok "Beschreibbar einbinden: gewaehlte Ordner auf Freigaben (data/nas-volumes.yml)" }

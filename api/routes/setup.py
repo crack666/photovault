@@ -143,11 +143,26 @@ def state() -> dict:
         "two_phase": (os.environ.get("PHOTOVAULT_TWO_PHASE") or "").strip() in ("1", "true", "yes"),
         "photos_indexed": _index_count(),
         "sources": {"blocked": sources_ready(), "browse_root": browse_root() or None,
-                    "photo_root": photo_root() or None},
+                    "photo_root": photo_root() or None,
+                    "writable": _sources_writable()},
         "nas": nas.redacted(),
         "gpu": {"vram_mb": vram, "recommendation": recommend(vram)},
         "llm": llm,
     }
+
+
+def _sources_writable() -> bool:
+    """Sind alle gewaehlten Ordner schon beschreibbar? Dann gibt es nach der
+    Ordnerwahl keinen Neustart, auf den die Seite warten koennte -- sie stand
+    sonst drei Minuten vor "warte auf den Neustart"."""
+    from api.routes.sources import FILE
+    from ingest import sources as src
+
+    try:
+        paths = [e.path for e in src.read(FILE).active if not e.exclude]
+    except OSError:
+        return False
+    return bool(paths) and all(os.access(p, os.W_OK) for p in paths)
 
 
 def _from_env() -> dict[str, bool]:

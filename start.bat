@@ -10,6 +10,8 @@ REM   start.bat restart
 REM   start.bat setup      Assistent erzwingen, auch wo eine lokale Installation liegt
 REM   start.bat lan        auch vom Handy im Heimnetz erreichbar, mit Passwort
 REM   start.bat lan-aus    wieder nur auf diesem Rechner
+REM   start.bat zurueck    nach einem Update zur vorigen Fassung
+REM   start.bat aktuell    wieder die neueste Fassung
 chcp 65001 >nul 2>&1
 title PhotoVault
 cd /d "%~dp0"

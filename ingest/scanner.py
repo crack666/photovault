@@ -19,7 +19,12 @@ def _is_utf8(text: str) -> bool:
 
 
 def _is_image(path: Path) -> bool:
-    if not path.is_file():
+    try:
+        if not path.is_file():
+            return False
+    except OSError:
+        # Gesperrte Datei (Windows: C:\\swapfile.sys). Bis Python 3.13 wirft
+        # `is_file` dann, und eine einzige brach den ganzen Lauf ab.
         return False
     name = path.name
     if name.startswith("._") or name.startswith("."):

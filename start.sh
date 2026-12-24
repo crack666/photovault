@@ -8,6 +8,8 @@
 #   ./start.sh setup      Assistent erzwingen, auch wo eine lokale Installation liegt
 #   ./start.sh lan        auch vom Handy im Heimnetz erreichbar machen, mit Passwort
 #   ./start.sh lan-aus    wieder nur auf diesem Rechner
+#   ./start.sh zurueck    nach einem Update zur vorigen Fassung, bis "aktuell"
+#   ./start.sh aktuell    wieder die neueste Fassung
 #
 # Was das Skript tut, und warum (die Windows-Fassung start.ps1 tut dasselbe):
 #
@@ -208,8 +210,8 @@ echo
 case "$ACTION" in
     stop)   compose down; exit $? ;;
     status) compose ps; exit $? ;;
-    start|restart|lan|lan-aus) ;;
-    *) bad "Unbekannt: $ACTION (start, stop, status, restart, setup, lan, lan-aus)"; exit 2 ;;
+    start|restart|lan|lan-aus|zurueck|aktuell) ;;
+    *) bad "Unbekannt: $ACTION (start, stop, status, restart, setup, lan, lan-aus, zurueck, aktuell)"; exit 2 ;;
 esac
 
 # --- 1. Docker --------------------------------------------------------------
@@ -307,6 +309,18 @@ case "$ACTION" in
              [ -n "$(env_value PHOTOVAULT_LAN_PORT)" ] || set_env PHOTOVAULT_LAN_PORT "$(free_port 8044)" ;;
     lan-aus) set_env PHOTOVAULT_LAN 0 ;;
 esac
+
+# Zur vorigen Fassung zurueck, und wieder nach vorn.
+IMAGE_REPO="ghcr.io/crack666/photovault"
+if [ "$ACTION" = zurueck ]; then
+    docker image inspect "$IMAGE_REPO:vorher" >/dev/null 2>&1 \
+        || { bad "Keine vorige Fassung da. Es gibt sie erst nach dem naechsten Update."; exit 1; }
+    set_env PHOTOVAULT_FASSUNG vorher
+fi
+[ "$ACTION" = aktuell ] && set_env PHOTOVAULT_FASSUNG ""
+pinned=0
+[ "$(env_value PHOTOVAULT_FASSUNG)" = vorher ] && { pinned=1; set_env PHOTOVAULT_IMAGE_TAG vorher; }
+
 LAN_PORT=""
 if [ "$(env_value PHOTOVAULT_LAN)" = "1" ]; then LAN_PORT="$(env_value PHOTOVAULT_LAN_PORT)"; LAN_PORT="${LAN_PORT:-8044}"; fi
 
@@ -345,11 +359,34 @@ chosen="$(chosen_paths "$SOURCES_FILE" | tr '\n' ' ')"
 # zugleich versucht `compose up` ein fehlendes Image zu ziehen und bricht ab,
 # wenn die Registry "denied" sagt (gemessen, solange das Paket auf GHCR nicht
 # oeffentlich war). Ist das Image nach dem Bau lokal da, zieht `up` nichts.
-say "Hole das fertige Image (falls vorhanden) ..."
-if ! compose pull api >/dev/null 2>&1; then
-    say "Kein fertiges Image erreichbar -- baue selbst. Beim ersten Mal 5-15 Minuten, je nach Leitung."
-    compose build api || { bad "Bau fehlgeschlagen. Die Meldung oben sagt meist, warum."; exit 1; }
-fi
+# Die Ausgabe bleibt sichtbar: beim ersten Mal ist das 1 GB (mit NVIDIA-Karte 4 GB).
+update_image() {
+    local image before size="1 GB"
+    [ "$api_gpu" = 1 ] && size="4 GB"
+    image="$(compose config --images api 2>/dev/null | grep -m1 photovault)"
+    before="$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null)"
+    if [ -n "$before" ]; then
+        docker tag "$image" "$IMAGE_REPO:zuletzt"
+        say "Suche nach einer neuen Fassung ..."
+    else say "Lade PhotoVault herunter, rund $size. Das dauert ein paar Minuten ..."; fi
+    if compose pull api; then :
+    elif [ -n "$before" ]; then
+        warn "Keine Verbindung zum Download -- PhotoVault startet mit der vorhandenen Fassung."
+    else
+        say "Kein fertiges Image erreichbar -- baue selbst. Beim ersten Mal 5-15 Minuten, je nach Leitung."
+        compose build api || { bad "Bau fehlgeschlagen. Die Meldung oben sagt meist, warum."; exit 1; }
+    fi
+    [ -n "$before" ] || return 0
+    # Die abgeloeste Fassung aufheben, damit `start.sh zurueck` sie findet.
+    if [ "$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null)" != "$before" ]; then
+        docker tag "$IMAGE_REPO:zuletzt" "$IMAGE_REPO:vorher"
+        ok "Neue Fassung geladen. Klemmt etwas: bash start.sh zurueck"
+    fi
+    docker rmi "$IMAGE_REPO:zuletzt" >/dev/null 2>&1
+    return 0
+}
+if [ "$pinned" = 1 ]; then warn "Vorige Fassung, ohne Updates. Wieder die neueste: bash start.sh aktuell"
+else update_image; fi
 # Wechselt die Qdrant-Fassung, zieht Qdrant seinen Speicher beim Start um --
 # ohne Weg zurueck. Deshalb vorher das Volume kopieren; klappt das nicht,
 # bleibt die alte Fassung, statt ohne Sicherung umzuziehen.
