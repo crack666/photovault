@@ -49,6 +49,12 @@ def test_qdrant_adresse_kommt_beim_server_an(tmp_path):
     assert env.get("QDRANT_URL") == "http://127.0.0.1:7777"
 
 
+def test_eigener_hostname_kommt_beim_server_an(tmp_path):
+    """Die 403-Seite verweist auf `PHOTOVAULT_HOSTS`; aus der Datei kam es nie an."""
+    env = _kindumgebung(tmp_path, "PHOTOVAULT_HOSTS=fotos.example.org\n")
+    assert env.get("PHOTOVAULT_HOSTS") == "fotos.example.org"
+
+
 def test_windows_zeilenenden_in_der_datei(tmp_path):
     env = _kindumgebung(tmp_path, "RUNTIME=local\r\nQDRANT_URL=http://127.0.0.1:7777\r\n")
     assert env.get("QDRANT_URL") == "http://127.0.0.1:7777"

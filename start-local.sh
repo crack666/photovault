@@ -47,7 +47,7 @@ _load_runtime() {
             key="${line%%=*}"
             val="${line#*=}"
             case "${key}" in
-                PHOTO_DIR|API_PORT|API_HOST|QDRANT_URL|LITELLM_URL|PHOTOVAULT_LLM|OLLAMA_URL|VENV)
+                PHOTO_DIR|API_PORT|API_HOST|QDRANT_URL|LITELLM_URL|PHOTOVAULT_LLM|PHOTOVAULT_HOSTS|OLLAMA_URL|VENV)
                     eval "if [ -z \"\${${key}:-}\" ]; then ${key}=\"\${val}\"; fi"
                     ;;
             esac
@@ -86,6 +86,7 @@ export PHOTOVAULT_THUMB_CACHE="${PHOTOVAULT_THUMB_CACHE:-$HOME/.cache/photovault
 export QDRANT_URL
 [ -n "${PHOTOVAULT_LLM:-}" ] && export PHOTOVAULT_LLM
 [ -n "${OLLAMA_URL:-}" ] && export OLLAMA_URL
+[ -n "${PHOTOVAULT_HOSTS:-}" ] && export PHOTOVAULT_HOSTS
 export LITELLM_URL="${LITELLM_URL:-http://127.0.0.1:4000}"
 if [ "${PHOTOVAULT_LLM:-}" != "ollama" ]; then
     # Pool-Namen; Ollama direkt kennt sie nicht und nimmt seine eigenen Vorgaben.
