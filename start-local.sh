@@ -244,7 +244,7 @@ wsl_nat() {
 }
 lan_addresses() {
     if grep -qi microsoft /proc/version 2>/dev/null; then
-        powershell.exe -NoProfile -Command "(Get-NetIPConfiguration | Where-Object { \$_.IPv4DefaultGateway }).IPv4Address.IPAddress" 2>/dev/null </dev/null | tr -d '\r'
+        powershell.exe -NoProfile -Command '(Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway }).IPv4Address.IPAddress' 2>/dev/null </dev/null | tr -d '\r'
     else
         ip -4 route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p'
     fi

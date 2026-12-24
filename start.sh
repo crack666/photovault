@@ -313,6 +313,11 @@ if [ "$(env_value PHOTOVAULT_LAN)" = "1" ]; then LAN_PORT="$(env_value PHOTOVAUL
 # Aus dem Container ist die Adresse dieses Rechners nicht zu sehen; die Seite
 # /heimnetz zeigt, was hier gemessen wird.
 lan_addresses() {
+    # In WSL gestartet: im Heimnetz steht Windows, nicht die WSL-Maschine.
+    if grep -qi microsoft /proc/version 2>/dev/null; then
+        powershell.exe -NoProfile -Command '(Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway }).IPv4Address.IPAddress' 2>/dev/null </dev/null | tr -d '\r'
+        return
+    fi
     case "$(uname -s)" in
         Darwin) for i in en0 en1; do ipconfig getifaddr "$i" 2>/dev/null; done ;;
         *)      ip -4 route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' ;;
