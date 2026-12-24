@@ -429,7 +429,7 @@ setup_step() {
 }
 
 printf "  Warte, bis PhotoVault bereit ist "
-wait_api 900 "Beim ersten Mal laedt PhotoVault rund 1,5 GB Modelle -- das dauert." \
+wait_api 900 "Der erste Start dauert etwas laenger." \
     || { bad "PhotoVault antwortet nicht auf $url. Protokoll: docker compose logs api"; exit 1; }
 ok "Laeuft: $url"
 page="$url"

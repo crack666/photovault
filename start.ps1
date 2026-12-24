@@ -526,7 +526,7 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 Write-Host -NoNewline "  Warte, bis PhotoVault bereit ist "
-if (-not (Wait-Api $poll 900 "Beim ersten Mal laedt PhotoVault rund 1,5 GB Modelle -- das dauert.")) {
+if (-not (Wait-Api $poll 900 "Der erste Start dauert etwas laenger.")) {
     Bad "PhotoVault antwortet nicht auf $url. Protokoll: docker compose logs api"
     exit 1
 }

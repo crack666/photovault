@@ -9,7 +9,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from api.caption_match import collapse_copies, named_like, payload_matches
+from api.caption_match import FELDER, collapse_copies, named_like, payload_matches
 from api.caption_match import tokens as caption_tokens
 from api.qdrant_util import client as qdrant, visible
 from api.query import QueryNode
@@ -330,12 +330,14 @@ def _caption_hits(client, filter_, query: str, *, limit: int, offset: int,
     from api.capabilities import hint_for, model_for
     from ingest.text_embedder import TextEmbedder
 
+    terms = caption_tokens(query)
     vec = TextEmbedder().embed(query)
+    if vec is None and terms:
+        return _word_hits(client, filter_, query, terms, limit=limit, offset=offset, ids_only=ids_only)
     if vec is None:
         # Die Abhilfe haengt am Modus: "Ollama erreichbar?" war mit LiteLLM falsch.
         raise HTTPException(
             503, f"Text-Embedding fehlgeschlagen. {hint_for('embed', model_for('embed'))}")
-    terms = caption_tokens(query)
     points = client.query_points(
         collection_name=COLLECTION, query=vec, using="text",
         query_filter=filter_,
@@ -355,19 +357,57 @@ def _caption_hits(client, filter_, query: str, *, limit: int, offset: int,
         candidates = points
         points = [p for p in points if payload_matches(p.payload or {}, terms, aliases)]
         if not points and len(terms) > 1:
-            # Der Satz wird gefaltet verglichen („weihnachten“, „turkei“),
-            # gezeigt werden soll das Wort, wie es dasteht.
-            typed = {t: w for w in re.findall(r"\w+", query) for t in caption_tokens(w)}
-            for term in terms:
-                hits = collapse_copies(
-                    [p for p in candidates if payload_matches(p.payload or {}, [term], aliases)])
-                if hits:
-                    words.append({"word": typed.get(term, term), "count": len(hits)})
+            words = _single_words(query, terms, candidates, aliases)
     points = collapse_copies(points)
     total = len(points)
     if ids_only:
         return points, total, words
     return points[offset:offset + limit], total, words
+
+
+def _single_words(query: str, terms: list[str], candidates: list, aliases: dict) -> list[dict]:
+    """Wie oft jedes Wort fuer sich vorkommt, wenn alle zusammen nichts treffen."""
+    # Der Satz wird gefaltet verglichen („weihnachten“, „turkei“),
+    # gezeigt werden soll das Wort, wie es dasteht.
+    typed = {t: w for w in re.findall(r"\w+", query) for t in caption_tokens(w)}
+    words = []
+    for term in terms:
+        hits = collapse_copies(
+            [p for p in candidates if payload_matches(p.payload or {}, [term], aliases)])
+        if hits:
+            words.append({"word": typed.get(term, term), "count": len(hits)})
+    return words
+
+
+def _word_hits(client, filter_, query: str, terms: list[str], *, limit: int, offset: int,
+               ids_only: bool):
+    """Dieselben Woerter ohne Sprachmodell: alle Fotos ansehen, neueste zuerst.
+
+    Der Vektor liefert nur Kandidaten und Rangfolge, ueber Treffer entscheiden
+    auch sonst die Woerter. Bis 25.12.2026 war das Suchfeld ohne Sprachmodell
+    gesperrt, obwohl Alben, Orte, Namen und Tags da waren.
+    """
+    from api.people_index import known_persons
+
+    aliases = {p["id"]: p.get("aliases") or [] for p in known_persons(client)}
+    alle, cursor = [], None
+    while True:
+        batch, cursor = client.scroll(
+            collection_name=COLLECTION, scroll_filter=filter_, limit=2048, offset=cursor,
+            with_payload=FELDER, with_vectors=False,
+        )
+        alle.extend(batch)
+        if cursor is None:
+            break
+    points = [p for p in alle if payload_matches(p.payload or {}, terms, aliases)]
+    words = _single_words(query, terms, alle, aliases) if not points and len(terms) > 1 else []
+    points.sort(key=lambda p: str(p.payload.get("taken_at") or p.payload.get("date") or ""), reverse=True)
+    points = collapse_copies(points)
+    if ids_only:
+        return points, len(points), words
+    page = [p.id for p in points[offset:offset + limit]]
+    full = {p.id: p for p in client.retrieve(COLLECTION, ids=page, with_payload=True)} if page else {}
+    return [full[i] for i in page if i in full], len(points), words
 
 
 def _with_photos_of(client, filter_, person_ids: list[str], points: list) -> list:

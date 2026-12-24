@@ -44,7 +44,9 @@ beantworten. Und Google Fotos kann es, will dafür aber alles haben.
 | | |
 |---|---|
 | Docker | mit Compose (Docker Desktop oder Engine) |
-| Speicher | ~8 GB RAM, ~4 GB Plattenplatz für Modelle und Index |
+| Speicher | ~8 GB RAM, ~10 GB Plattenplatz: Programm 4 GB, Modelle 2 GB, dazu Index und Vorschaubilder |
+| Download | beim ersten Start rund 1 GB, beim ersten Einlesen 2 GB Modelle |
+| mit Bildbeschreibungen | zusätzlich 3,4 GB Download für Ollama und 5 bis 20 GB für ein Modell; mit NVIDIA-Karte ist das Programm 4 GB statt 1 GB groß |
 | Fotos | ein Verzeichnis oder eine gemountete Freigabe |
 
 Gesichtserkennung, Szenenerkennung, Datum, Ereignisse und die Suche brauchen
@@ -82,8 +84,9 @@ entwickeln](#ohne-docker-entwickeln).
 **Was ohne Grafikkarte alles funktioniert:** Datum und Herkunft, Gesichter
 finden und benennen, Serien, die Suche nach Personen, Jahr, Ort, Album und
 Tags — und der **Atlas**, denn UMAP rechnet ohnehin auf der CPU. Nur die
-Bildbeschreibungen und die *Freitextsuche* brauchen ein Sprachmodell hinter
-LiteLLM; ohne es tragen die Kontinente ihre Szenen-Tags als Namen statt der Captions. Was fehlt, sagt die
+Bildbeschreibungen und die Rangfolge nach Sinn brauchen ein Sprachmodell. Das
+Suchfeld geht auch so und vergleicht dann die Wörter selbst (Namen, Alben, Orte,
+Tags, Monat und Jahr; bis 25.12.2026 war es ohne Sprachmodell gesperrt); ohne es tragen die Kontinente ihre Szenen-Tags als Namen statt der Captions. Was fehlt, sagt die
 Jobs-Seite: Läufe, deren Voraussetzung nicht da ist, sind dort gesperrt und
 nennen den Grund, statt „gestartet" zu melden und still zu sterben.
 
@@ -111,7 +114,7 @@ keine GPU durch. Zwei Wege, und welcher gilt, entscheidet `llm_mode()`
 
 Es gibt keinen stillen Rückfall: ein gesetztes `OLLAMA_URL` allein schaltet nicht
 um ([photovault#26](https://github.com/crack666/photovault/issues/26)). Ohne beides
-fehlen nur Captions und Freitextsuche; alles andere funktioniert.
+fehlen nur Captions und die Suche nach dem Sinn; alles andere funktioniert.
 
 | Zweck | Empfehlung | VRAM | gemessen |
 |---|---|---|---|
@@ -131,7 +134,7 @@ nur die beiden oben; die Prompt-Regeln gegen erfundene Namen sind auf
 nachgeprüft werden.
 
 Modelle für Gesichter (insightface) und Szenen (CLIP) lädt PhotoVault beim
-ersten Lauf selbst, rund 1,5 GB. Mit NVIDIA-Karte rechnet ein neues Archiv die
+ersten Lauf selbst, rund 2 GB (nachgemessen 25.12.2026, vorher stand hier 1,5). Mit NVIDIA-Karte rechnet ein neues Archiv die
 Szenen mit SigLIP 2 statt CLIP (seit 25.11.2026); das sind rund 4,5 GB Gewichte.
 
 **Aktualisieren** heißt: `start.bat`/`start.sh` noch einmal starten. Das holt
@@ -143,6 +146,12 @@ Kopie nicht, bleibt die alte Fassung. Ein Archiv, das noch mit CLIP gerechnet
 ist, läuft unverändert weiter; mit NVIDIA-Karte bietet die Jobs-Seite
 „Bildsuche auf SigLIP 2 umstellen“ an. Solange der Lauf nicht fertig ist,
 bleibt die Suche bei CLIP.
+
+**Nach dem Aktualisieren klemmt etwas?** `start.bat zurueck` (macOS/Linux:
+`bash start.sh zurueck`) startet die vorige Fassung und bleibt dabei, bis du
+`start.bat aktuell` ausführst. Fotos, Namen und Alben sind davon nicht betroffen.
+Die vorige Fassung wird ab der ersten Aktualisierung mit den Startdateien vom
+25.12.2026 aufgehoben. Ohne Internet startet PhotoVault mit der Fassung, die da ist.
 
 > **Neu seit 24.12.2026, bitte einmal lesen, wenn du PhotoVault schon benutzt:**
 >
@@ -159,6 +168,10 @@ bleibt die Suche bei CLIP.
 > - Namen, Alben, Beschreibungen und Papierkorb bleiben. Es muss nichts neu
 >   eingelesen werden, und es braucht kein weiteres Programm.
 
+
+> **Neu seit 25.12.2026:** neue Startdateien, also ZIP über den alten Ordner
+> entpacken. Damit startet PhotoVault auch ohne Internet, und es gibt den Rückweg
+> oben. Am Index ändert sich nichts.
 
 ## Loslegen
 
@@ -215,7 +228,7 @@ CIFS-Volume ein und zeigt sie in der Ordnerliste unter `nas`. Die Zugangsdaten l
 `data/settings.json` und `data/nas-volumes.yml` (beides nicht im Git, nur für
 dich lesbar) — im Klartext, anders kennt der Mount sie nicht.
 
-Beim nächsten Mal genügt derselbe Doppelklick.
+Beim nächsten Mal genügt derselbe Doppelklick, auch ohne Internet.
 
 Läuft PhotoVault hier schon **ohne** den Docker-Verbund (venv unter
 `~/.venvs/photovault`, oder `RUNTIME=local` in
@@ -358,7 +371,8 @@ leitet von dort in die VM.
 | Port 8000 belegt | `start.bat` nimmt selbst den nächsten freien; sonst in `.env` `API_PORT=8080` setzen |
 | „Docker sieht die Grafikkarte nicht" | Docker Desktop → Settings → General → „Use the WSL 2 based engine"; NVIDIA-Treiber ab 580, `wsl --update`, Neustart. Eine `.wslconfig` braucht es **nicht** — die Durchreichung kommt vom Windows-Treiber (gemessen 20.09.2026: `docker run --gpus all … nvidia-smi -L` ohne jeden Eintrag) |
 | Handy erreicht PhotoVault nicht | `start.bat lan` ausgeführt? Gleiches WLAN, kein Gäste-WLAN? Dann die Firewall des Rechners: Port 8044 für private Netze erlauben |
-| Nichts wird gefunden | im Wizard oder unter Jobs die Ordner anhaken — die Pfade beginnen mit `/host/…`, nicht mit `D:\` |
+| Nichts wird gefunden | im Wizard oder unter Jobs die Ordner anhaken; in `data/sources.txt` beginnen die Pfade mit `/host/d/…`, nicht mit `D:\` |
+| Seit dem Update klemmt etwas | `start.bat zurueck`, später `start.bat aktuell` |
 | Seite lädt nicht | `docker compose logs api` zeigt, woran es liegt |
 | NAS erscheint nicht in der Ordnerliste | `docker compose logs api` — meist Benutzer/Passwort; `data/nas-volumes.yml` enthält die Definition |
 | Ein zweiter Lauf fängt „von vorn" an | Er überspringt, was im Index ist, und sagt es. Wirklich von vorn heißt es nur, wenn der Ordner umbenannt wurde (Compose-Projekt) oder der Mount-Pfad ein anderer ist |

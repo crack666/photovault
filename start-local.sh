@@ -221,17 +221,17 @@ pruefe_litellm() {
         if curl -sf -m 3 -o /dev/null "${url}/api/tags"; then
             ok "Ollama direkt: ${url} (PHOTOVAULT_LLM=ollama, kein GPU-Tor)"
         else
-            warn "Ollama antwortet nicht (${url}) -- Bildbeschreibungen und Freitextsuche bleiben gesperrt"
+            warn "Ollama antwortet nicht (${url}) -- Bildbeschreibungen bleiben gesperrt, die Suche vergleicht nur Woerter"
         fi
         return
     fi
     if curl -sf -m 3 -o /dev/null "${LITELLM_URL}/health/liveliness"; then
         ok "LiteLLM: ${LITELLM_URL}"
     else
-        # Kein Fehler: alles ausser Bildbeschreibungen und Freitextsuche
+        # Kein Fehler: alles ausser Bildbeschreibungen und der Suche nach dem Sinn
         # funktioniert ohne. Die Oberflaeche sperrt die betroffenen Felder
         # selbst und sagt warum.
-        warn "LiteLLM antwortet nicht -- Bildbeschreibungen und Freitextsuche bleiben gesperrt"
+        warn "LiteLLM antwortet nicht -- Bildbeschreibungen bleiben gesperrt, die Suche vergleicht nur Woerter"
     fi
 }
 
