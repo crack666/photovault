@@ -175,7 +175,7 @@
 .src { max-width: 60rem; margin: 0 auto 28px; }
 .src h2 { margin: 0 0 4px; font-size: 1.1rem; }
 .src-lead { margin: 0 0 14px; font-size: .85rem; line-height: 1.5; }
-.src-lead em { color: var(--muted); font-style: normal; font-family: ui-monospace, monospace; }
+.src-lead em { overflow-wrap: anywhere; color: var(--muted); font-style: normal; font-family: ui-monospace, monospace; }
 .src-list h3 {
   margin: 16px 0 6px; font-size: .85rem; color: var(--muted);
   font-weight: 600; text-transform: uppercase; letter-spacing: .04em;

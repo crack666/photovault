@@ -62,12 +62,9 @@ export function renderNav(host, { active = TABS[0].id, inPlace = false } = {}) {
   markNav(host);
 }
 
-/** Steht der aktive Reiter hinter „Mehr“, trägt „Mehr“ die Markierung und seinen Namen. */
+/** Steht der aktive Reiter hinter „Mehr“, trägt „Mehr“ die Markierung. */
 export function markNav(host) {
-  const more = host.querySelector(".nav-more");
-  const hidden = host.querySelector(".tab.more.on");
-  more.classList.toggle("on", Boolean(hidden));
-  more.textContent = hidden ? hidden.textContent : "Mehr";
+  host.querySelector(".nav-more").classList.toggle("on", Boolean(host.querySelector(".tab.more.on")));
 }
 
 /** Welcher Tab ist gemeint? `?tab=` gewinnt, sonst der erste. */

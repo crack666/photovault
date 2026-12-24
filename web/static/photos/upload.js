@@ -50,8 +50,8 @@ export async function uploadFiles(files) {
   running = false;
   const lines = [];
   if (saved) lines.push(`<b>${num(saved)} angekommen.</b> Zu sehen sind sie nach dem Einlesen.`);
-  if (known) lines.push(`${num(known)} waren schon da.`);
-  if (trashed) lines.push(`${num(trashed)} liegen im Papierkorb und wurden nicht noch einmal abgelegt.`);
+  if (known) lines.push(known === 1 ? "1 war schon da." : `${num(known)} waren schon da.`);
+  if (trashed) lines.push(`Im Papierkorb und deshalb nicht noch einmal abgelegt: ${num(trashed)}.`);
   if (failed.length) {
     lines.push(`<b>${num(failed.length)} nicht angekommen:</b> ${escapeHtml(failed[0][0])}: ${escapeHtml(failed[0][1])}`
       + (failed.length > 1 ? ` (und ${num(failed.length - 1)} weitere)` : ""));

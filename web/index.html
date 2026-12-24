@@ -140,6 +140,7 @@
     <div id="people-overview">
       <h1>Personen</h1>
       <p class="muted hint">Favoriten oben, unwichtige Bekannte unten — die Suche findet sie trotzdem.</p>
+      <input type="search" id="people-find" class="people-find hidden" placeholder="Name suchen" aria-label="Person suchen" autocomplete="off" />
       <div id="people-list" class="people-grid"></div>
     </div>
 
@@ -361,7 +362,6 @@
         <output id="qb-expr" class="expr"></output>
       </div>
     </form>
-    <p class="muted" id="search-meta"></p>
     <div class="pager" id="qb-pager"></div>
     <div id="search-results" class="results">
     </div>

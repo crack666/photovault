@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException
@@ -353,11 +354,14 @@ def _caption_hits(client, filter_, query: str, *, limit: int, offset: int,
         candidates = points
         points = [p for p in points if payload_matches(p.payload or {}, terms, aliases)]
         if not points and len(terms) > 1:
+            # Der Satz wird gefaltet verglichen („weihnachten“, „turkei“),
+            # gezeigt werden soll das Wort, wie es dasteht.
+            typed = {t: w for w in re.findall(r"\w+", query) for t in caption_tokens(w)}
             for term in terms:
                 hits = collapse_copies(
                     [p for p in candidates if payload_matches(p.payload or {}, [term], aliases)])
                 if hits:
-                    words.append({"word": term, "count": len(hits)})
+                    words.append({"word": typed.get(term, term), "count": len(hits)})
     points = collapse_copies(points)
     total = len(points)
     if ids_only:

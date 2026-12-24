@@ -282,6 +282,7 @@ export async function initAtlas() {
     // „Rechne die Karte" ist ein schlechter Rat, wenn der Befehl ohne
     // Zusatzpaket scheitert. Dann steht hier, was wirklich fehlt.
     const build = await feature("atlas_build");
+    $("atlas-bar").classList.add("hidden");   // Knöpfe für eine Karte, die es nicht gibt
     status.innerHTML = `<pre class="atlas-missing">${escapeHtml(err.message)}${
       build.ok ? "" : `
 
@@ -293,6 +294,7 @@ ${escapeHtml(build.why)}`}</pre>`;
   await markGone();
   booted = true;
 
+  $("atlas-bar").classList.remove("hidden");
   buildToolbar();
   // Fuer Fehlermeldungen: pvAtlas.springe(x, y, Massstab) stellt die Sicht
   // aus der Aufwand-Zeile wieder her, pvAtlas.kamera() liest sie ab.

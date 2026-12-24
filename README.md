@@ -27,6 +27,7 @@ beantworten. Und Google Fotos kann es, will dafür aber alles haben.
 
 | | |
 |---|---|
+| **Fotos** | Aufgeht PhotoVault mit allen Fotos, die neuesten zuerst, darüber die Alben. Ein Album oder eine Auswahl gibt es als ZIP, neue Handyfotos kommen über „Vom Handy hereinholen“ dazu. |
 | **Personen** | Gesichter werden gruppiert, du benennst sie einmal — der Rest ordnet sich zu. Spitznamen inklusive: „Niki" findet „Annika Wolf". |
 | **Ereignisse** | Aufnahmen derselben Gelegenheit werden zu Serien zusammengefasst. Eine Serie benennen heißt 150 Fotos benennen. |
 | **Zeit** | Zeitstrahl nach Jahr, Monat und Ereignis — mit echter Uhrzeit, auch wo EXIF fehlt. |
@@ -412,9 +413,38 @@ CLIP und Textvektor laufen weiter. Das ist der schnelle Pfad für große Bestän
   → optional text_vec (grounded) / clip_vec
 ```
 
+### Fotos, Alben, Handyfotos und Doppelte
+
+Seit 24.12.2026 (#99). Vorher ging PhotoVault mit „Wer ist das?“ auf, und eine
+Ansicht aller Fotos gab es nicht. Am Handy steht die Leiste unten: Fotos, Suche,
+Personen und hinter „Mehr“ der Rest.
+
+- **Reiter Fotos:** der ganze Bestand nach Monaten, bitgleiche Dateien einmal.
+  Oben die Alben, das mit dem neuesten Foto vorn. Sammelordner (`Camera`,
+  `WhatsApp Images`) und Sicherungen (`Backup`, `alt`, `Kopie`) zählen nicht als Album.
+- **Herunterladen:** in der Großansicht das Original, im Album alles als ZIP, dazu
+  eine Auswahl bis 200 Fotos. „Teilen“ erscheint nur, wo der Browser Dateien
+  weitergeben darf, und das verlangt https.
+- **Vom Handy hereinholen:** legt die Dateien unter `Vom Handy` in der ersten
+  Quelle ab, deren Ordnername nach Handy klingt (`Handys`, `Smartphone`), sonst in der ersten
+  Quelle. Ein anderer Ort geht mit `PHOTOVAULT_UPLOAD_DIR`; er muss unter einer
+  Quelle liegen. Überschrieben wird nie: Gleicher Name mit anderem Inhalt bekommt
+  „(2)“, und was der Index schon kennt, wird nicht noch einmal abgelegt. Danach startet
+  „Jetzt einlesen“ denselben Lauf wie Schritt 1 unter Jobs. Android nimmt beim
+  Auswählen im Browser oft den Aufnahmeort aus dem Bild; mit Ort kommt es übers Netzlaufwerk.
+- **Doppelte Dateien suchen** (im Papierkorb): nur bitgleiche Dateien, die gerade
+  wirklich beide daliegen. Es bleibt die mit Namen, Notizen oder eigenem Text, dann die im
+  Album. Die übrigen wandern in den Papierkorb. Kopien, an denen etwas hängt, das der anderen
+  fehlt, lässt der Sammelknopf liegen.
+
 ### Suche
 
-Personen werden als Gesichts-Bubbles angeklickt, nicht getippt — das Bild zeigt
+Der Suchsatz findet Namen und Spitznamen benannter Personen, Album, Ort,
+Beschreibung, Szene und Notizen; jedes Wort muss vorkommen. (Bis 24.12.2026 fehlten
+die Namen: Wer nach einer Person suchte, bekam nur Fotos, deren Text sie erwähnte.)
+Kommen mehrere Wörter nirgends zusammen vor, nennt die Seite, was jedes einzeln findet.
+
+Unter „Genauer suchen“: Personen werden als Gesichts-Bubbles angeklickt, nicht getippt — das Bild zeigt
 sofort, ob die richtige Person gemeint ist. Wer doch tippt, kommt mit dem Vornamen
 aus: `Jonas` löst auf `lennart-behr` auf, mehrdeutige Vornamen (zwei Roberts)
 treffen alle Kandidaten, unbekannte Namen werden gemeldet statt stillschweigend
@@ -495,7 +525,7 @@ fünf Landmarks beim Ingest. Cluster werden danach sortiert, und der Tab
 
 ### Person-Labeling (Google-Fotos-Stil)
 
-UI: `http://127.0.0.1:8000/` → Tab **Wer ist das?**
+UI: `http://127.0.0.1:8000/?tab=label`, Reiter **Wer ist das?** (am Handy unter „Mehr“)
 
 1. Ingest schreibt jedes Gesicht in Collection `faces` (Box + 512d)
 2. Unbekannte Gesichter werden geclustert (cosine ≥ 0.4)
@@ -1052,9 +1082,10 @@ gemeinsam ein Bier" und „Niki, Jonas, Bier" liegen bei Cosinus 0,78 und liefer
 
 ### API-Endpunkte
 
-Eine Auswahl: gemessen 06.11.2026 hat die API 82 Routen unter `/api`
-(`grep '@router.' api/routes/*.py` plus `/api/health`), hier stehen 36. Die
-vollständige Liste zeigt `/docs` der laufenden API.
+Eine Auswahl: gemessen 06.11.2026 hatte die API 82 Routen unter `/api`
+(`grep '@router.' api/routes/*.py` plus `/api/health`), hier steht ein Teil. Die
+vollständige Liste zeigt `/docs` der laufenden API. (Am 24.12.2026 kamen sechs dazu:
+`/api/library/…` und `/api/upload`.)
 
 | Methode | Pfad | Beschreibung |
 |---|---|---|
@@ -1064,7 +1095,12 @@ vollständige Liste zeigt `/docs` der laufenden API.
 | GET | `/api/persons/unlabeled` | Face-Cluster ohne Namen (gecacht, nach Frontalität sortiert) |
 | GET | `/api/persons/unknown` | Alle unbenannten Gesichter flach; `sort=quality\|worst` |
 | GET | `/api/persons/{id}/photos` | Fotos der Person, nach Jahr und Ereignis gruppiert |
-| GET | `/api/persons/{id}/faces` | Gesichter der Person, schwächste zuerst |
+| GET | `/api/persons/{id}/faces` | Gesichter der Person, unähnlichste zuerst (`fit`: Kosinus zum Durchschnitt; bis 24.12.2026 nach Detektorwert) |
+| GET | `/api/library/timeline` | Alle Fotos, neueste zuerst; `album`, `media`, `own` |
+| GET | `/api/library/albums` | Benannte Alben, neuestes zuerst |
+| GET | `/api/library/duplicates` | Bitgleiche Dateien und welche davon bleibt |
+| GET | `/api/library/download` | ZIP aus `album` oder bis zu 200 `ids` |
+| POST | `/api/upload` | Eine Datei vom Handy annehmen (`name`, Rumpf ist die Datei) |
 | POST | `/api/persons` | Neue Person + Cluster zuordnen |
 | POST | `/api/persons/{id}/assign` | Cluster einer bekannten Person zuordnen |
 | POST | `/api/persons/{id}/rename` | Person umbenennen (Fotos + Vektoren ziehen nach) |

@@ -581,7 +581,6 @@ nav { display: flex; gap: 8px; }
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 .search-what .hint { margin: 8px 0 0; }
-#search-meta { margin: 0 0 12px; }
 
 .hint { font-size: var(--fs-s); margin: 0; line-height: 1.4; }
 .opt { display: flex; gap: 16px; flex-wrap: wrap; font-size: var(--fs-m); color: var(--muted); }
@@ -905,7 +904,8 @@ nav { display: flex; gap: 8px; }
 input:disabled, textarea:disabled { opacity: .5; cursor: not-allowed; }
 
 /* ---- Alle Fotos -------------------------------------------------------- */
-.btn { display: inline-block; text-decoration: none; color: var(--text); cursor: pointer; }
+.btn { text-decoration: none; cursor: pointer; }
+.btn, .ph-acts .mini, .lb-acts .mini, .nothing .mini, .dups .mini { color: var(--text); }
 .btn.off { opacity: .45; pointer-events: none; }
 .vid {
   position: absolute; left: 6px; bottom: 6px; padding: 1px 7px;
@@ -958,13 +958,20 @@ input:disabled, textarea:disabled { opacity: .5; cursor: not-allowed; }
 }
 #ph-count { margin-right: auto; }
 .ph-more { display: block; margin: 20px auto; }
+.people-find {
+  width: 100%; margin: 12px 0; padding: 10px 14px; border-radius: var(--r-l);
+  background: #12151c; border: 1px solid #3a4254;
+}
+.person-more { width: 100%; }
+.person-more summary { cursor: pointer; color: var(--muted); font-size: var(--fs-s); padding: 6px; }
+@media (min-width: 761px) { .person-more summary { display: none; } }
 .shot-cell { position: relative; display: block; }
 .shot-cell img { display: block; }
 .hit { position: relative; }
 .hit .vid { bottom: auto; top: 8px; left: 8px; }
 .face span.odd { background: #5c3a12; color: #ffdca8; }
 .pv-choices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.pv-note .mini { margin-left: 10px; }
+.pv-note .mini { margin-left: 10px; color: var(--text); }
 
 /* ---- Doppelte ---------------------------------------------------------- */
 .dups { margin: 14px 0; }
@@ -1017,11 +1024,10 @@ input:disabled, textarea:disabled { opacity: .5; cursor: not-allowed; }
   #nav.open .tab.more.on { background: var(--accent); }
   .ph-grid { grid-template-columns: repeat(3, 1fr); gap: 3px; }
   .ph-filter .scope-chip { padding: 4px 10px; }
-  .pv-note { bottom: calc(72px + env(safe-area-inset-bottom)); width: calc(100vw - 32px); }
+  body .pv-note { bottom: calc(72px + env(safe-area-inset-bottom)); width: calc(100vw - 32px); }
   .person-head { flex-wrap: wrap; }
   .person-head > button { margin-left: 0; }
   .mini { min-height: 38px; }
-  a.mini.btn { line-height: 1.5; }
   /* Unter 16 px vergrößert iOS die ganze Seite, sobald man ins Feld tippt. */
   input, select, textarea, .lb-capedit textarea { font-size: 16px; }
   /* 100vh zählt am Handy die Adressleiste mit; das Bild rutschte darunter. */
@@ -1033,6 +1039,10 @@ input:disabled, textarea:disabled { opacity: .5; cursor: not-allowed; }
   .lb-acts { flex: none; }
   .lb-info { max-height: 62dvh; flex: 0 1 auto; }
   .lb-nav { background: #0008; }
+  .lightbox:not(.info-off) .lb-nav { top: 120px; }
+  .people-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .results { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .hit .notes { display: none; }
   .lightbox.info-off .lb-reveal { writing-mode: horizontal-tb; transform: none; padding: 10px 28px; }
   .lb-date-accept p { flex-basis: 100%; }
 }

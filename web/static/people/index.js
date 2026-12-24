@@ -25,13 +25,13 @@ function personCard(p, { onOpen, extraActions } = {}) {
     <div class="who">${escapeHtml(p.name)}</div>
     <div class="muted">${p.face_count} Gesicht${p.face_count === 1 ? "" : "er"}</div>
     ${(p.aliases || []).length ? `<div class="muted aliases">„${p.aliases.map(escapeHtml).join("“, „")}“</div>` : ""}
-    <div class="person-actions">
+    <details class="person-more"${window.innerWidth > 760 ? " open" : ""}><summary>Ändern</summary><div class="person-actions">
       <button type="button" class="mini rename">Umbenennen</button>
       <button type="button" class="mini alias">Spitznamen</button>
       <button type="button" class="mini mute">${p.pin === "muted" ? "Wieder zeigen" : "Ausblenden"}</button>
       <button type="button" class="mini undo">Zuordnung lösen</button>
       ${extraActions || ""}
-    </div>`;
+    </div></details>`;
   el.querySelector(".avatar").addEventListener("click", () => (onOpen || openPersonPhotos)(p));
   el.querySelector(".who").addEventListener("click", () => (onOpen || openPersonPhotos)(p));
   el.querySelector(".who").style.cursor = "pointer";
@@ -66,10 +66,25 @@ export async function loadPeople() {
   // Zurueck aus einem anderen Tab: steht die Person noch offen, gehoert sie
   // wieder in die Adresse (der Tab-Wechsel hat sie dort entfernt).
   if (openPersonId && $("people-overview").classList.contains("hidden")) rememberPerson(openPersonId);
-  const people = await api("/api/persons");
-  setPeopleList(people);
+  setPeopleList(await api("/api/persons"));
+  paintPeople();
+}
+
+/** Ab so vielen Personen lohnt das Suchfeld; darunter ist alles auf einen Blick da. */
+const FIND_FROM = 8;
+
+function paintPeople() {
+  const all = peopleList();
+  $("people-find").classList.toggle("hidden", all.length < FIND_FROM);
+  const needle = $("people-find").value.trim().toLowerCase();
+  const people = !needle ? all : all.filter((p) =>
+    [p.name, ...(p.aliases || [])].some((n) => String(n).toLowerCase().includes(needle)));
   const box = $("people-list");
   box.innerHTML = "";
+  if (all.length && !people.length) {
+    box.innerHTML = `<p class="muted">Niemand mit „${escapeHtml(needle)}“.</p>`;
+    return;
+  }
   if (!people.length) {
     box.innerHTML = "<p class='muted'>Noch keine zugeordneten Personen.</p>";
     return;
@@ -354,6 +369,7 @@ export function bindPeople() {
   if (bound) return;
   bound = true;
 
+  $("people-find").addEventListener("input", paintPeople);
   $("btn-select-mode").addEventListener("click", () => {
     selectMode = !selectMode;
     $("btn-select-mode").classList.toggle("on", selectMode);

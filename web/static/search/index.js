@@ -426,6 +426,7 @@ function updateExpression() {
   let line = text ? `Fotos, die ${text}` : "Noch keine Bedingung — alle Fotos";
   if (free) line += ` zu „${free}“`;
   $("qb-expr").textContent = line;
+  $("qb-expr").classList.toggle("hidden", !text && !free);
   paintLimits();
 }
 
@@ -470,9 +471,7 @@ function clearLimits() {
 async function runSearch() {
   paintLimits();
   const box = $("search-results");
-  const meta = $("search-meta");
   box.innerHTML = "<p class='muted'>Suche …</p>";
-  if (meta) meta.textContent = "";
   let data;
   try {
     data = await api("/api/search/query", {
@@ -494,6 +493,7 @@ async function runSearch() {
   // Ohne Bedingung heisst der Ausdruck "alle Fotos" -- mit dem Vorspann
   // "Fotos, die" davor wird daraus ein Stolpersatz.
   const satz = data.conditions ? `Fotos, die ${data.expression}` : "Alle Fotos";
+  $("qb-expr").classList.remove("hidden");
   $("qb-expr").textContent =
     satz +
     (data.scope ? `, ${data.scope}` : "") +
@@ -501,16 +501,9 @@ async function runSearch() {
     ` — ${data.total} Treffer` +
     (data.conditions ? ` · ${data.conditions} Bedingung${data.conditions === 1 ? "" : "en"}` : "");
   const gezeigt = data.returned ?? (data.results || []).length;
-  if (meta) {
-    // Die Zahl ist jetzt die ganze Menge, nicht die Seitenlaenge -- also
-    // steht daneben, welcher Ausschnitt gerade zu sehen ist.
-    meta.textContent = data.total
-      ? (gezeigt < data.total
-          ? `${data.total} Treffer · ${qbOffset + 1}–${qbOffset + gezeigt} zu sehen`
-          : `${data.total} Treffer`)
-      : "";
-  }
-  $("qb-to-atlas").classList.toggle("hidden", !data.total);
+  // Ohne gerechnete Karte führte der Knopf auf eine leere Seite.
+  const map = await feature("atlas_map");
+  $("qb-to-atlas").classList.toggle("hidden", !data.total || !map.ok);
   if (data.total) renderResults(data.results || []);
   else await renderNothing(free, data.words || []);
   // Sonst passiert nach „Suchen“ sichtbar nichts: die Treffer liegen unter dem Bild.

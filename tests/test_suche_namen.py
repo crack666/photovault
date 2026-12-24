@@ -51,7 +51,7 @@ def test_alle_fotos_der_person_auch_hinter_der_kandidatengrenze(index, monkeypat
 
 def test_ohne_treffer_steht_da_was_die_einzelnen_woerter_finden(index):
     ids, r = suche("Zelda Zelt Marskanal")
-    assert ids == [] and r.words == [{"word": "zelda", "count": 1}, {"word": "zelt", "count": 1}]
+    assert ids == [] and r.words == [{"word": "Zelda", "count": 1}, {"word": "Zelt", "count": 1}]
 
 
 def test_wortmitte_ist_kein_name():
