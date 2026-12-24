@@ -3,13 +3,16 @@
 Stand 24.12.2026, am Code eingeordnet. `tests/test_endpunkte.py` hält die Liste vollständig: Ein neuer Weg ohne Zeile
 macht den Test rot, eine Zeile ohne Weg auch. Einordnen muss ihn, wer ihn baut.
 
-**Es gibt keine Anmeldung**, das ist Absicht (README, „Es gibt keine Anmeldung“): Wer die Adresse erreicht, kann jeden
-Weg hier aufrufen. Die Spalte Schutz nennt, was trotzdem bremst:
+**Am Rechner selbst gibt es keine Anmeldung.** Von jedem anderen Gerät verlangt jeder Weg eine (seit 24.12.2026,
+`api/heimnetz.py`), außer den vier mit `offen` in der Spalte Schutz und den drei Symbolen für den Startbildschirm.
+`tests/test_heimnetz.py` ruft dafür jeden Weg der App ohne Anmeldung auf. Die Spalte Schutz nennt, was darüber hinaus
+bremst:
 
-- `Netz`: Antwort nur unter Adressen des eigenen Netzes (`host_allowed` in `api/main.py`), sonst 403.
-- `JSON`: FastAPI nimmt den Rumpf nur als `application/json` an, sonst 422. Eine fremde Webseite im Browser scheitert
-  damit an der Voranfrage (CORS), ein Programm im selben Netz nicht. Gemessen mit FastAPI 0.141.
+- `Netz`: Antwort nur unter Adressen des eigenen Netzes (`host_allowed` in `api/main.py`), sonst 403. Ein schreibender
+  Aufruf, den der Browser von einer fremden Webseite schickt (`Origin`), endet ebenfalls mit 403, auch ohne Rumpf.
+- `JSON`: FastAPI nimmt den Rumpf nur als `application/json` an, sonst 422. Gemessen mit FastAPI 0.141.
 - `Preflight`: `DELETE` braucht aus fremden Webseiten ebenfalls die Voranfrage.
+- `PC`: nur am Rechner selbst, auf dem PhotoVault läuft; auch ein angemeldetes Handy bekommt 403.
 
 **Die drei gefährlichsten Wege:** `POST /api/trash/empty` löscht Fotos endgültig. `POST /api/setup/llm` lenkt um, wohin
 Bilder zur Beschreibung geschickt werden. `POST /api/photos/relocate` verschiebt beliebig viele Dateien auf einmal.
@@ -31,6 +34,11 @@ Reihenfolge: erst die Wege, die etwas auslösen, dann die nur lesenden.
 | POST | `/api/jobs/{job_id}/abort` | Beendet einen laufenden Lauf samt Kindprozessen | Netz, nur eigene Läufe; ohne Rumpf, also kein `JSON`-Schutz |
 | DELETE | `/api/jobs/{job_id}` | Nimmt einen Eintrag aus der Laufliste | Netz, Preflight, laufende nicht (409) |
 | POST | `/api/jobs/prune` | Räumt beendete Einträge aus der Laufliste | Netz, `JSON` |
+| POST | `/api/heimnetz/passwort` | **Setzt das Passwort für das Heimnetz** und meldet alle Geräte ab | Netz, `JSON`, PC |
+| DELETE | `/api/heimnetz/passwort` | Löscht das Passwort; aus dem Heimnetz kommt niemand mehr herein | Netz, Preflight, PC |
+| POST | `/api/heimnetz/alle-abmelden` | Meldet alle Geräte ab | Netz, PC; ohne Rumpf, also kein `JSON`-Schutz |
+| POST | `/api/heimnetz/anmelden` | Meldet dieses Gerät mit dem Passwort an | offen, Netz, `JSON`, nach fünf Fehlversuchen wachsende Wartezeit |
+| POST | `/api/heimnetz/abmelden` | Meldet dieses Gerät ab | Netz; ohne Rumpf, also kein `JSON`-Schutz |
 | POST | `/api/setup/nas` | Trägt eine Netzfreigabe mit Benutzer und Passwort ein; eingebunden nach dem Neustart | Netz, `JSON`, Passwort wird nie zurückgegeben |
 | DELETE | `/api/setup/nas/{name}` | Entfernt eine eingetragene Netzfreigabe | Netz, Preflight |
 | POST | `/api/setup/llm/pull` | Lädt ein Modell über Ollama, mehrere GB | Netz, `JSON`, nur im Ollama-Modus |
@@ -107,7 +115,11 @@ Reihenfolge: erst die Wege, die etwas auslösen, dann die nur lesenden.
 | GET | `/api/setup/state` | nur lesend | Netz |
 | GET | `/api/setup/llm/models` | Fragt den eingestellten Anbieter nach seinen Modellen | Netz |
 | GET | `/api/capabilities` | nur lesend | Netz |
-| GET | `/api/health` | nur lesend | Netz |
+| GET | `/api/heimnetz` | nur lesend; Adresse und Geräteliste nur am PC | Netz |
+| GET | `/heimnetz` | nur lesend | Netz |
+| GET | `/anmelden` | nur lesend | offen, Netz |
+| GET | `/manifest.webmanifest` | nur lesend | offen, Netz |
+| GET | `/api/health` | nur lesend | offen, Netz |
 | GET | `/` | nur lesend | Netz |
 | GET | `/setup` | nur lesend | Netz |
 | GET | `/jobs.html` | nur lesend | Netz |
