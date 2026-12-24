@@ -45,8 +45,10 @@ def forget() -> None:
     _cache["rows"] = None
 
 
-def _rows() -> list[dict]:
+def _rows(fresh: bool = False) -> list[dict]:
     """Alle sichtbaren Fotos, neueste zuerst. Ohne Datum ans Ende."""
+    if fresh:
+        forget()
     if _cache["rows"] is not None and time.monotonic() - _cache["at"] < _TTL:
         return _cache["rows"]
     q = client()
@@ -77,7 +79,7 @@ def _handwork(row: dict) -> set:
 
 
 #: Ordnernamen, die eine Sicherung verraten: benannt, aber kein Album.
-_BACKUP = re.compile(r"\b(back-?up|sicherung|kopien?|copy|copies|alt|old|duplikate?)\b", re.I)
+_BACKUP = re.compile(r"\b(back-?up|sicherung|kopien?|copy|copies|duplikate?)\b|\b(alt|old)$", re.I)
 
 
 def _is_album(name: str | None) -> bool:
@@ -118,10 +120,14 @@ def _item(row: dict) -> dict:
 @router.get("/timeline")
 def timeline(
     media: Literal["all", "photo", "video"] = "all", album: Optional[str] = None,
-    own: bool = False, limit: int = 120, offset: int = 0,
+    own: bool = False, limit: int = 120, offset: int = 0, fresh: bool = False,
 ) -> dict:
-    """Alle Fotos, neueste zuerst; `own` laesst Empfangenes und Screenshots weg."""
-    rows = _rows()
+    """Alle Fotos, neueste zuerst; `own` laesst Empfangenes und Screenshots weg.
+
+    `fresh` nach einem Einlese-Lauf: sonst zeigte die Seite bis zu 15 s lang den
+    alten Stand und behauptete daneben, die neuen Fotos seien da.
+    """
+    rows = _rows(fresh)
     if album:
         rows = [r for r in rows if r.get("folder_name") == album]
     if media != "all":
@@ -165,7 +171,21 @@ def albums(limit: int = 60) -> dict:
     return {"total": len(out), "albums": out[: max(1, limit)]}
 
 
-def _stat(row: dict):
+def _keys(row: dict, st: os.stat_result) -> set:
+    """Woran sich zeigt, dass zwei Eintraege dieselbe Datei meinen."""
+    return {(st.st_dev, st.st_ino), (row.get("file_path") or "").casefold()}
+
+
+def _maybe_same(copy: dict, st: os.stat_result, keep: dict, keep_st: os.stat_result) -> str:
+    """Dieselbe Freigabe, zweimal eingebunden, ist am Inode nicht zu erkennen."""
+    a, b = Path(copy["file_path"]), Path(keep["file_path"])
+    if st.st_dev != keep_st.st_dev and a.parts[-2:] == b.parts[-2:]:
+        return ("liegt auf einem anderen Laufwerk unter demselben Namen. Ist dort derselbe "
+                "Ordner zweimal eingebunden, wäre es dieselbe Datei")
+    return ""
+
+
+def _stat(row: dict) -> os.stat_result | None:
     try:
         return os.stat(row.get("file_path") or "")
     except OSError:
@@ -203,20 +223,18 @@ def duplicates(limit: int = 200) -> dict:
         if len(rows) < 2:
             continue
         rows.sort(key=_rank)
-        keep, keep_stat, copies, seen = None, None, [], set()
-        for r in rows:
-            st = _stat(r)
-            key = (st.st_dev, st.st_ino) if st else None
-            if st is None or key in seen:
+        there = [(r, st) for r in rows if (st := _stat(r))]
+        if len(there) < 2:
+            continue
+        keep, keep_stat = there[0]
+        seen = _keys(keep, keep_stat)
+        copies = []
+        for r, st in there[1:]:
+            if st.st_size != keep_stat.st_size or seen & _keys(r, st):
                 continue
-            if keep is None:
-                keep, keep_stat = r, st
-            elif st.st_size == keep_stat.st_size:
-                copies.append((r, st))
-            else:
-                continue
-            seen.add(key)
-        if keep is None or not copies:
+            seen |= _keys(r, st)
+            copies.append((r, st))
+        if not copies:
             continue
         extra += len(copies)
         freed += sum(st.st_size for _, st in copies)
@@ -224,7 +242,8 @@ def duplicates(limit: int = 200) -> dict:
             "keep": {**_item(keep), "folder": str(Path(keep["file_path"]).parent)},
             "copies": [{**_item(r), "folder": str(Path(r["file_path"]).parent),
                         "bytes": st.st_size,
-                        "extra": _only_here(r, keep)} for r, st in copies],
+                        "extra": _only_here(r, keep) or _maybe_same(r, st, keep, keep_stat)}
+                       for r, st in copies],
         })
     groups.sort(key=lambda g: g["keep"].get("date") or "", reverse=True)
     return {"groups": groups[: max(1, limit)], "total_groups": len(groups),

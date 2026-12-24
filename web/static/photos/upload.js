@@ -34,7 +34,7 @@ export async function uploadFiles(files) {
   if (running || !files.length) return;
   running = true;
   $("up-go").classList.add("hidden");
-  let saved = 0, known = 0, trashed = 0;
+  let saved = 0, known = 0, trashed = 0, waiting = 0;
   const failed = [];
   for (const [i, file] of files.entries()) {
     say(`Lädt ${num(i + 1)} von ${num(files.length)} … Bitte die Seite offen lassen.`);
@@ -42,6 +42,7 @@ export async function uploadFiles(files) {
       const r = await send(file);
       if (r.saved) saved++;
       else if (r.already === "papierkorb") trashed++;
+      else if (r.already === "wartet") waiting++;
       else known++;
     } catch (e) {
       failed.push([file.name, reason(e)]);
@@ -50,6 +51,7 @@ export async function uploadFiles(files) {
   running = false;
   const lines = [];
   if (saved) lines.push(`<b>${num(saved)} angekommen.</b> Zu sehen sind sie nach dem Einlesen.`);
+  if (waiting) lines.push(`Schon abgelegt, aber noch nicht eingelesen: ${num(waiting)}.`);
   if (known) lines.push(known === 1 ? "1 war schon da." : `${num(known)} waren schon da.`);
   if (trashed) lines.push(`Im Papierkorb und deshalb nicht noch einmal abgelegt: ${num(trashed)}.`);
   if (failed.length) {
@@ -57,7 +59,7 @@ export async function uploadFiles(files) {
       + (failed.length > 1 ? ` (und ${num(failed.length - 1)} weitere)` : ""));
   }
   say(lines.join("<br>"));
-  $("up-go").classList.toggle("hidden", !saved);
+  $("up-go").classList.toggle("hidden", !saved && !waiting);
 }
 
 /** Neue Dateien einlesen und warten, bis der Lauf fertig ist. */

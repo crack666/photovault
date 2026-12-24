@@ -34,13 +34,13 @@ function query(offset) {
 }
 
 /** Von vorn laden, oder ab der Stelle, an der ein Jahr beginnt. */
-async function load(from = 0) {
+async function load(from = 0, { fresh = false } = {}) {
   const mine = ++request;
   loading = true;
   $("ph-grid").innerHTML = "<p class='muted'>Lade Fotos …</p>";
   let data;
   try {
-    data = await api(query(from));
+    data = await api(query(from) + (fresh ? "&fresh=true" : ""));
   } catch (e) {
     if (mine !== request) return;
     loading = false;
@@ -260,7 +260,8 @@ function bind() {
     new IntersectionObserver((seen) => { if (seen.some((x) => x.isIntersecting)) more(); },
                              { rootMargin: "900px" }).observe($("ph-more"));
   }
-  bindUpload(() => { loadAlbums(); load(); });
+  // Nacheinander: die Alben lesen dann schon den neuen Stand.
+  bindUpload(async () => { await load(0, { fresh: true }); await loadAlbums(); });
 }
 
 /** Der Reiter geht auf, oder die Adresse nennt ein anderes Album. */

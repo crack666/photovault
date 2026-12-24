@@ -350,7 +350,8 @@ def _caption_hits(client, filter_, query: str, *, limit: int, offset: int,
 
         people = known_persons(client)
         aliases = {p["id"]: p.get("aliases") or [] for p in people}
-        points = _with_photos_of(client, filter_, named_like(terms, people), points)
+        if min_score is None:
+            points = _with_photos_of(client, filter_, named_like(terms, people), points)
         candidates = points
         points = [p for p in points if payload_matches(p.payload or {}, terms, aliases)]
         if not points and len(terms) > 1:

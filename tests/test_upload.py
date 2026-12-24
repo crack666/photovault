@@ -51,7 +51,7 @@ def test_gleicher_name_anderer_inhalt_ueberschreibt_nicht(handy):
 
 def test_zweimal_geschickt_liegt_einmal_da(handy):
     handy.send()
-    assert handy.send().json()["already"] == "da"
+    assert handy.send().json()["already"] == "wartet"
     assert len(dateien(handy)) == 1
 
 
@@ -60,6 +60,14 @@ def test_schon_im_archiv(handy, payload, antwort):
     handy.index.append(SimpleNamespace(payload=payload))
     assert handy.send().json()["already"] == antwort
     assert dateien(handy) == {}
+
+
+def test_laufwerk_ohne_rechteverwaltung(handy, monkeypatch):
+    def nein(*a, **kw):
+        raise PermissionError(1, "nein")
+    monkeypatch.setattr(upload.os, "chmod", nein)
+    monkeypatch.setattr(upload.os, "utime", nein)
+    assert handy.send(modified=1_700_000_000).json()["saved"] == "IMG_1.jpg"
 
 
 @pytest.mark.parametrize("name", ["../../boese.jpg", "..\\boese.jpg", "/etc/boese.jpg"])

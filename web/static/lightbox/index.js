@@ -34,12 +34,15 @@ const DATE_ESTIMATED = new Set(["filename", "folder", "folder_name", "folder_jso
 const NARROW = 900;
 
 function lbInfoOpen() {
-  const saved = localStorage.getItem("pv-lb-info");
+  // Der alte Schlüssel wurde bei jedem Öffnen auf „offen“ gesetzt; nur sein
+  // „zu“ hat jemand gewählt.
+  const saved = localStorage.getItem("pv-lb-details")
+    ?? (localStorage.getItem("pv-lb-info") === "0" ? "0" : null);
   return saved === null ? !(window.innerWidth <= NARROW) : saved !== "0";
 }
 
 function toggleInfo(on) {
-  localStorage.setItem("pv-lb-info", on ? "1" : "0");
+  localStorage.setItem("pv-lb-details", on ? "1" : "0");
   setLbInfoOpen(on);
 }
 

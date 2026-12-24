@@ -60,6 +60,13 @@ class TestZeitstrahl:
         ids = [i["id"] for o in (0, 2, 4) for i in library.timeline(limit=2, offset=o)["items"]]
         assert ids == ["p4", "p3", "p2", "p1", "p0"]
 
+    def test_nach_dem_einlesen_kommt_der_neue_stand(self, bestand):
+        bestand("a", inhalt=b"1")
+        assert library.timeline()["total"] == 1
+        library.client().photos["b"] = {"date": "2026-01-01", "content_sha256": "neu"}
+        assert library.timeline()["total"] == 1
+        assert library.timeline(fresh=True)["total"] == 2
+
     def test_filter(self, bestand):
         bestand("video", inhalt=b"1", kind="video")
         bestand("wa", inhalt=b"2", name="IMG-20240921-WA0001.jpg")
@@ -108,6 +115,29 @@ class TestDoppelte:
         os.link(original, zweit)
         assert library.duplicates()["groups"] == []
 
+    def test_andere_schreibweise_desselben_pfads_ist_kein_doppel(self, bestand, monkeypatch):
+        bestand("a", "Camera")
+        library._rows()[0]["file_path"] = "/x/Camera/a.jpg"
+        rows = [*library._rows(), {**library._rows()[0], "id": "b", "file_path": "/x/camera/A.JPG"}]
+        monkeypatch.setattr(library, "_rows", lambda fresh=False: rows)
+        zahl = iter(range(9))
+        monkeypatch.setattr(library, "_stat", lambda r: SimpleNamespace(st_dev=1, st_ino=next(zahl), st_size=1))
+        assert library.duplicates()["groups"] == []
+
+    def test_zweimal_eingebundene_freigabe_bleibt_vom_sammelknopf_weg(self, bestand, monkeypatch):
+        """Beide Pfade zeigen auf dieselbe Datei; nur das Geraet sieht anders aus."""
+        bestand("a", "Camera")
+        bestand("b", "Zweit/Camera", datei=False, name="a.jpg", folder_name="Camera")
+        geraet = iter([1, 2])
+        monkeypatch.setattr(library, "_stat", lambda r: SimpleNamespace(
+            st_dev=next(geraet), st_ino=7, st_size=1))
+        g, = library.duplicates()["groups"]
+        assert "zweimal eingebunden" in g["copies"][0]["extra"]
+
+    @pytest.mark.parametrize("name, album", [("Alt Ruppin 2012", True), ("Backup alt", False), ("Fotos alt", False)])
+    def test_was_als_album_gilt(self, name, album):
+        assert library._is_album(name) is album
+
     def test_seit_dem_einlesen_geaendert_ist_kein_doppel(self, bestand):
         bestand("a", "Harz 2024")
         bestand("b", "Camera").write_bytes(b"laenger als vorher")
@@ -140,7 +170,8 @@ class TestHerunterladen:
         bestand("a", "Harz 2024", inhalt=b"1", name="IMG_1.jpg")
         bestand("b", "Kreta 2024", inhalt=b"2", name="IMG_1.JPG")
         _, z = self._zip(ids="a,b")
-        assert sorted(z.namelist()) == ["IMG_1 (2).jpg", "IMG_1.JPG"] or len(set(z.namelist())) == 2
+        # Auf Windows wären IMG_1.jpg und IMG_1.JPG beim Entpacken dieselbe Datei.
+        assert len({n.casefold() for n in z.namelist()}) == 2
         assert {z.read(n) for n in z.namelist()} == {b"1", b"2"}
 
     def test_fehlende_datei_wird_im_archiv_genannt(self, bestand):

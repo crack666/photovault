@@ -13,6 +13,7 @@ import re
 import shutil
 import tempfile
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import Optional
 
@@ -97,6 +98,18 @@ def _digest(path: Path) -> str:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def _dress(part: Path, modified: Optional[float]) -> None:
+    """Rechte und Zeit setzen. Manche Netzlaufwerke lassen das nicht zu; die
+    Datei ist trotzdem da."""
+    with suppress(OSError):
+        # mkstemp legt nur fuer den eigenen Benutzer lesbar an.
+        os.chmod(part, 0o644)
+    if modified and 0 < modified <= time.time() + 86400:
+        # Bei Bildern ohne EXIF ist das die einzige Aufnahmezeit.
+        with suppress(OSError):
+            os.utime(part, (modified, modified))
+
+
 def _place(part: Path, target: Path, name: str, digest: str) -> Optional[str]:
     """Unter einem freien Namen ablegen. None: genau diese Datei liegt schon da."""
     stem, ext = os.path.splitext(name)
@@ -129,6 +142,9 @@ def upload_state() -> dict:
 @router.post("")
 async def upload(request: Request, name: str, modified: Optional[float] = None) -> dict:
     """Eine Datei annehmen; der Rumpf ist die Datei selbst.
+
+    `already` sagt, warum nichts abgelegt wurde: `da` (im Archiv), `papierkorb`
+    oder `wartet` (liegt schon im Ordner, ist aber noch nicht eingelesen).
 
     Der Typ muss `application/octet-stream` sein. Den darf eine fremde Webseite
     nicht ohne Voranfrage schicken, sonst koennte sie das Archiv befuellen.
@@ -163,13 +179,9 @@ async def upload(request: Request, name: str, modified: Optional[float] = None) 
         digest = sha.hexdigest()
         if known := await to_thread.run_sync(_known, digest):
             return {"saved": None, "already": known, "bytes": size}
-        # mkstemp legt nur fuer den eigenen Benutzer lesbar an.
-        os.chmod(part, 0o644)
-        if modified and 0 < modified <= time.time() + 86400:
-            # Bei Bildern ohne EXIF ist das die einzige Aufnahmezeit.
-            os.utime(part, (modified, modified))
+        await to_thread.run_sync(_dress, part, modified)
         saved = await to_thread.run_sync(_place, part, target, name, digest)
-        return {"saved": saved, "already": None if saved else "da", "bytes": size}
+        return {"saved": saved, "already": None if saved else "wartet", "bytes": size}
     except OSError as e:
         logger.exception("Upload fehlgeschlagen")
         raise HTTPException(500, f"Speichern fehlgeschlagen: {e.strerror}") from e

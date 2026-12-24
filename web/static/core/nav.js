@@ -87,7 +87,8 @@ export function rememberTab(id, { push = false } = {}) {
   else url.searchParams.set("tab", id);
   // Die geöffnete Person gehört zum Personen-Tab, nicht zu den anderen.
   if (id !== "people") url.searchParams.delete("person");
-  if (id !== "photos") url.searchParams.delete("album");
+  // Auf „Fotos“ tippen heißt alle Fotos, auch aus einem Album heraus.
+  if (id !== "photos" || push) url.searchParams.delete("album");
   if (push && url.href !== location.href) history.pushState(null, "", url);
   else history.replaceState(history.state, "", url);
 }

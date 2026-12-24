@@ -964,7 +964,6 @@ input:disabled, textarea:disabled { opacity: .5; cursor: not-allowed; }
 }
 .person-more { width: 100%; }
 .person-more summary { cursor: pointer; color: var(--muted); font-size: var(--fs-s); padding: 6px; }
-@media (min-width: 761px) { .person-more summary { display: none; } }
 .shot-cell { position: relative; display: block; }
 .shot-cell img { display: block; }
 .hit { position: relative; }
