@@ -905,6 +905,9 @@ python -m tools.reembed_image --dry-run               # SigLIP 2 fuer alle Fotos
 python -m tools.caption_etappen --dry-run             # offene Videos beschreiben, in Etappen hinter dem GPU-Tor (#65)
 ```
 
+`caption_etappen` nennt dem GPU-Tor 17 GB Speicherbedarf (geschätzt nach der Modelldatei, #97), sonst verlangte
+es 45 GB freien Commit; mit der Angabe sind es 27.
+
 **Bildmodell (#66).** Szenen-Tags und Bildvektor rechnet `ingest/scene_tagger.py`
 mit `clip` (ViT-L/14, 768 d) oder `siglip2` (ViT-SO400M-14-SigLIP2, 1152 d).
 Das Einlesen schreibt den Raum, der gelesen wird: `PHOTOVAULT_IMAGE_MODEL` vor

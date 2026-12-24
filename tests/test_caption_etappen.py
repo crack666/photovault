@@ -118,6 +118,16 @@ def test_tor_kennt_die_exitcodes():
         mit(2).reservieren("g", 5)
 
 
+def test_tor_erfaehrt_den_speicherbedarf():
+    rufe = []
+    tor = ce.Tor("x.ps1", "k", run=lambda args, **kw: rufe.append(args) or SimpleNamespace(
+        returncode=0, stdout=b"frei"))
+    tor.reservieren("g", 5)
+    tor.freigeben()
+    assert rufe[0][-4:] == ["-Minuten", "5", "-BedarfGb", "17"]
+    assert "-BedarfGb" not in rufe[1]
+
+
 def test_was_vor_der_ablehnung_fertig_war_wird_geschrieben(monkeypatch):
     """Das Tor geht mitten in einer Runde zu: die fertigen Saetze bleiben."""
     from ingest import caption_pass as cp
