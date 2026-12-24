@@ -57,9 +57,22 @@ def test_zweimal_geschickt_liegt_einmal_da(handy):
 
 @pytest.mark.parametrize("payload, antwort", [({}, "da"), ({"trashed_at": "2026-01-01"}, "papierkorb")])
 def test_schon_im_archiv(handy, payload, antwort):
-    handy.index.append(SimpleNamespace(payload=payload))
+    da = handy.quelle / "Camera" / "IMG_9.jpg"
+    da.write_bytes(b"bild")
+    handy.index.append(SimpleNamespace(payload={"file_path": str(da), **payload}))
     assert handy.send().json()["already"] == antwort
     assert dateien(handy) == {}
+
+
+def test_eintrag_ohne_datei_heisst_nicht_schon_da(handy):
+    """Wer „war schon da“ liest, loescht das Foto am Handy. Dann war es das letzte."""
+    handy.index.append(SimpleNamespace(payload={"file_path": str(handy.quelle / "weg.jpg")}))
+    assert handy.send().json()["saved"] == "IMG_1.jpg"
+
+
+def test_langer_name_mit_mehrbyte_zeichen(handy):
+    """Ein Dateiname fasst 255 Bytes, nicht 255 Zeichen."""
+    assert handy.send(name="\U0001f384" * 100 + ".jpg").status_code == 200
 
 
 def test_laufwerk_ohne_rechteverwaltung(handy, monkeypatch):

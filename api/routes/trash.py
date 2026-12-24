@@ -8,6 +8,7 @@ einer von drei Routen sichtbar war.
 from __future__ import annotations
 
 import logging
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -48,6 +49,10 @@ class TrashRequest(BaseModel):
     photo_ids: list[str]
     #: `False` holt sie wieder heraus.
     trashed: bool = True
+    #: Nur was jetzt noch eine ueberzaehlige Kopie ist. Die Liste der Doppelten
+    #: kann lange offen stehen; ist das Original inzwischen weg, waere die
+    #: "Kopie" die letzte Datei.
+    copies_only: bool = False
 
 
 @router.post("")
@@ -55,6 +60,15 @@ def set_trash(req: TrashRequest) -> dict:
     """In den Papierkorb legen oder daraus retten."""
     if not req.photo_ids:
         raise HTTPException(400, "photo_ids ist leer")
+    skipped = {}
+    if req.trashed and req.copies_only:
+        copies = {c["id"] for g in library.duplicates(limit=sys.maxsize)["groups"]
+                  for c in g["copies"]}
+        wanted = req.photo_ids
+        req.photo_ids = [i for i in wanted if i in copies]
+        skipped = {"skipped": len(wanted) - len(req.photo_ids)}
+        if not req.photo_ids:
+            return {"trashed": 0, **skipped}
     q = client()
     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
     try:
@@ -78,7 +92,7 @@ def set_trash(req: TrashRequest) -> dict:
         logger.exception("Trash failed")
         raise HTTPException(500, f"Papierkorb fehlgeschlagen: {e}") from e
     library.forget()
-    return {"trashed" if req.trashed else "restored": len(req.photo_ids)}
+    return {"trashed" if req.trashed else "restored": len(req.photo_ids), **skipped}
 
 
 @router.get("")

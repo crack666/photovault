@@ -42,7 +42,7 @@ Reihenfolge: erst die Wege, die etwas auslösen, dann die nur lesenden.
 | POST | `/api/sources/remove` | Streicht eine Zeile aus `sources.txt` | Netz, `JSON` |
 | POST | `/api/sources/toggle` | Schaltet eine Zeile in `sources.txt` an oder ab | Netz, `JSON` |
 | POST | `/api/upload` | **Legt eine neue Foto- oder Videodatei** unter der Handy-Quelle ab (`Vom Handy`), überschreibt nie | Netz, nur `application/octet-stream` (Preflight), nur bekannte Endungen, Größe und freier Platz begrenzt, nur unter einer eingetragenen Quelle |
-| POST | `/api/trash` | Merkt Fotos für den Papierkorb vor oder holt sie zurück; Dateien bleiben | Netz, `JSON`, umkehrbar |
+| POST | `/api/trash` | Merkt Fotos für den Papierkorb vor oder holt sie zurück; Dateien bleiben. `copies_only` nimmt nur, was jetzt noch eine doppelte Datei ist | Netz, `JSON`, umkehrbar |
 | POST | `/api/photos/annotate` | Ändert Notizen und Tags an Fotos im Index | Netz, `JSON` |
 | POST | `/api/photos/{point_id}/caption` | Setzt eine Bildbeschreibung von Hand | Netz, `JSON` |
 | POST | `/api/photos/caption/bulk` | Setzt dieselbe Beschreibung auf viele Fotos | Netz, `JSON` |

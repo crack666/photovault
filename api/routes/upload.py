@@ -75,22 +75,28 @@ def clean_name(raw: str) -> str:
     stem, ext = os.path.splitext(name)
     if ext.lower() not in MEDIA_EXTENSIONS or not stem:
         raise HTTPException(415, f"„{name or raw}“ ist kein Foto oder Video, das PhotoVault kennt.")
-    return stem[:120] + ext
+    # Ein Name fasst 255 Bytes; Platz bleibt fuer „ (2)“.
+    return stem[:120].encode()[:230].decode(errors="ignore") + ext
 
 
 def _known(digest: str) -> Optional[str]:
-    """`da`, `papierkorb` oder None, wenn der Index diese Datei nicht kennt."""
+    """`da`, `papierkorb` oder None, wenn das Archiv diese Datei nicht hat.
+
+    Ein Eintrag allein heisst nicht `da`: Fehlt seine Datei, ist die am Handy
+    womoeglich die letzte, und „war schon da“ laedt zum Loeschen ein. Beim
+    Einlesen bekommt der alte Eintrag die neue Datei samt seiner Namen.
+    """
     from qdrant_client.models import FieldCondition, Filter, MatchValue
 
     points, _ = client().scroll(
-        collection_name=PHOTOS, limit=16, with_payload=[TRASH_KEY], with_vectors=False,
+        collection_name=PHOTOS, limit=16, with_payload=[TRASH_KEY, "file_path"], with_vectors=False,
         scroll_filter=Filter(must=[
             FieldCondition(key="content_sha256", match=MatchValue(value=digest))]),
     )
-    if not points:
-        return None
-    trashed = all((p.payload or {}).get(TRASH_KEY) for p in points)
-    return "papierkorb" if trashed else "da"
+    rows = [p.payload or {} for p in points]
+    if any(os.path.isfile(r.get("file_path") or "") for r in rows if not r.get(TRASH_KEY)):
+        return "da"
+    return "papierkorb" if any(r.get(TRASH_KEY) for r in rows) else None
 
 
 def _digest(path: Path) -> str:

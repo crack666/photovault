@@ -13,7 +13,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from api.main import app
-from api.routes import library
+from api.routes import library, trash
 
 
 class _Q:
@@ -121,7 +121,7 @@ class TestDoppelte:
         rows = [*library._rows(), {**library._rows()[0], "id": "b", "file_path": "/x/camera/A.JPG"}]
         monkeypatch.setattr(library, "_rows", lambda fresh=False: rows)
         zahl = iter(range(9))
-        monkeypatch.setattr(library, "_stat", lambda r: SimpleNamespace(st_dev=1, st_ino=next(zahl), st_size=1))
+        monkeypatch.setattr(library, "_stat", lambda r: SimpleNamespace(st_dev=1, st_ino=next(zahl), st_size=1, st_mtime=0))
         assert library.duplicates()["groups"] == []
 
     def test_zweimal_eingebundene_freigabe_bleibt_vom_sammelknopf_weg(self, bestand, monkeypatch):
@@ -130,7 +130,7 @@ class TestDoppelte:
         bestand("b", "Zweit/Camera", datei=False, name="a.jpg", folder_name="Camera")
         geraet = iter([1, 2])
         monkeypatch.setattr(library, "_stat", lambda r: SimpleNamespace(
-            st_dev=next(geraet), st_ino=7, st_size=1))
+            st_dev=next(geraet), st_ino=7, st_size=1, st_mtime=0))
         g, = library.duplicates()["groups"]
         assert "zweimal eingebunden" in g["copies"][0]["extra"]
 
@@ -153,6 +153,95 @@ class TestDoppelte:
         g, = library.duplicates()["groups"]
         assert g["keep"]["id"] == "a" and g["copies"][0]["extra"]
 
+    @pytest.mark.parametrize("seitdem", [
+        {"file_sha256": "von PhotoVault beschrieben"},
+        {"file_mtime": "2020-01-01T00:00:00+00:00"},
+    ])
+    def test_gleich_gross_aber_seit_dem_einlesen_geaendert(self, bestand, seitdem):
+        """Ein berichtigtes EXIF-Datum aendert den Inhalt, nicht die Groesse.
+        `content_sha256` bleibt dabei absichtlich der alte Wert."""
+        bestand("a", "Harz 2024")
+        bestand("b", "Camera", **seitdem)
+        assert library.duplicates()["groups"] == []
+
+    def test_beide_gleich_beschrieben_bleibt_ein_doppel(self, bestand):
+        bestand("a", "Harz 2024", file_sha256="neu")
+        bestand("b", "Camera", file_sha256="neu")
+        assert library.duplicates()["copies"] == 1
+
+    def test_anderes_datum_an_der_kopie_wird_genannt(self, bestand):
+        """Ohne EXIF kommt der Tag aus Name oder Dateizeit, und die hat jede Kopie fuer sich."""
+        bestand("a", "Harz 2024")
+        bestand("b", "Camera", date="2012-08-10")
+        g, = library.duplicates()["groups"]
+        assert g["keep"]["id"] == "a" and "Datum" in g["copies"][0]["extra"]
+
+    def test_von_hand_gesetztes_datum_ist_handarbeit(self, bestand):
+        bestand("a", "Kopien")
+        bestand("b", "Camera", date="2012-08-10", date_source="accepted")
+        g, = library.duplicates()["groups"]
+        assert g["keep"]["id"] == "b" and g["copies"][0]["extra"] == ""
+
+    @pytest.mark.parametrize("daneben", ["b.MOV", "b.AAE", "b.jpg.xmp"])
+    def test_begleitdatei_neben_der_kopie_wird_genannt(self, bestand, daneben):
+        bestand("a", "Harz 2024", name="b.jpg")
+        bestand("b", "Camera", name="b.jpg").with_name(daneben).write_bytes(b"dazu")
+        g, = library.duplicates()["groups"]
+        assert "daneben" in g["copies"][0]["extra"]
+
+    def test_live_foto_wird_nicht_auf_zwei_ordner_verteilt(self, bestand):
+        """Bild bliebe in dem einen, Video im anderen Ordner."""
+        bestand("bild-a", "Harz 2024", b"bild", name="IMG_1.HEIC", person_ids=["zelda"])
+        bestand("bild-b", "Harz 2025", b"bild", name="IMG_1.HEIC", folder_name="Camera")
+        bestand("film-a", "Harz 2024", b"film", name="IMG_1.MOV", folder_name="Camera")
+        bestand("film-b", "Harz 2025", b"film", name="IMG_1.MOV", person_ids=["zelda"])
+        kopien = [c for g in library.duplicates()["groups"] for c in g["copies"]]
+        assert len(kopien) == 2 and all("daneben" in c["extra"] for c in kopien)
+
+    def test_vollstaendiges_zweites_live_foto_darf_ganz_weg(self, bestand):
+        for ordner in ("Harz 2024", "Camera"):
+            bestand(f"bild {ordner}", ordner, b"bild", name="IMG_1.HEIC")
+            bestand(f"film {ordner}", ordner, b"film", name="IMG_1.MOV")
+        kopien = [c for g in library.duplicates()["groups"] for c in g["copies"]]
+        assert [c["extra"] for c in kopien] == ["", ""]
+
+    def test_freigabe_zweimal_direkt_als_wurzel_eingebunden(self, bestand, monkeypatch):
+        bestand("a", "Camera")
+        bestand("b", "Zweit", name="a.jpg", folder_name="Camera")
+        geraet = iter([1, 2])
+        monkeypatch.setattr(library, "_stat", lambda r: SimpleNamespace(
+            st_dev=next(geraet), st_ino=7, st_size=1, st_mtime=0))
+        g, = library.duplicates()["groups"]
+        assert "zweimal eingebunden" in g["copies"][0]["extra"]
+
+
+class TestVeralteteListe:
+    """Die Liste steht offen, waehrend sich der Bestand aendert."""
+
+    @pytest.fixture
+    def korb(self, monkeypatch):
+        gelegt = []
+        monkeypatch.setattr(trash, "client", lambda: SimpleNamespace(
+            set_payload=lambda **kw: gelegt.extend(kw["points"])))
+        return gelegt
+
+    def test_nur_was_noch_kopie_ist(self, bestand, korb):
+        bestand("a", "Harz 2024")
+        bestand("b", "Camera")
+        r = trash.set_trash(trash.TrashRequest(photo_ids=["b", "a"], copies_only=True))
+        assert korb == ["b"] and r == {"trashed": 1, "skipped": 1}
+
+    def test_original_inzwischen_weg(self, bestand, korb):
+        original = bestand("a", "Harz 2024")
+        bestand("b", "Camera")
+        assert library.duplicates()["copies"] == 1
+        original.unlink()
+        r = trash.set_trash(trash.TrashRequest(photo_ids=["b"], copies_only=True))
+        assert korb == [] and r == {"trashed": 0, "skipped": 1}
+
+    def test_ohne_den_schalter_wie_bisher(self, bestand, korb):
+        assert trash.set_trash(trash.TrashRequest(photo_ids=["a"])) == {"trashed": 1}
+
 
 class TestHerunterladen:
     def _zip(self, **params):
@@ -165,6 +254,13 @@ class TestHerunterladen:
         r, z = self._zip(album="Türkei 2012")
         assert z.testzip() is None and z.read("a.jpg") == b"bild"
         assert "T%C3%BCrkei%202012.zip" in r.headers["content-disposition"]
+
+    def test_album_enthaelt_auch_was_woanders_doppelt_liegt(self, bestand):
+        """Die Ansicht zeigte das Foto, im Archiv fehlte es ohne ein Wort."""
+        bestand("a", "Harz 2024", person_ids=["zelda"])
+        bestand("b", "Best of")
+        _, z = self._zip(album="Best of")
+        assert z.namelist() == ["b.jpg"]
 
     def test_gleiche_namen_ueberschreiben_sich_nicht(self, bestand):
         bestand("a", "Harz 2024", inhalt=b"1", name="IMG_1.jpg")
