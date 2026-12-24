@@ -375,8 +375,9 @@ async function shareShown() {
   if (!id || !name) return;
   const btn = $("lb-share");
   btn.disabled = true;
+  const again = ready?.id === id;
   try {
-    if (ready?.id !== id) {
+    if (!again) {
       const res = await fetch(originalUrl(id, name));
       if (!res.ok) throw new Error(`Datei nicht lesbar (${res.status})`);
       if (Number(res.headers.get("content-length")) > SHARE_MAX) {
@@ -388,8 +389,9 @@ async function shareShown() {
     await navigator.share({ files: [ready.file] });
     ready = null;
   } catch (e) {
-    // Hat das Laden zu lange gedauert, gilt der Tipp nicht mehr.
-    if (e.name === "NotAllowedError") { notify("Bereit. Bitte noch einmal auf „Teilen“ tippen."); return; }
+    // Hat das Laden zu lange gedauert, gilt der Tipp nicht mehr. Beim zweiten
+    // Mal liegt es daran nicht, dann steht der Fehler da.
+    if (e.name === "NotAllowedError" && ready && !again) { notify("Bereit. Bitte noch einmal auf „Teilen“ tippen."); return; }
     // Abgebrochen hat der Mensch selbst, das ist kein Fehler.
     if (e.name !== "AbortError") notify(`Teilen ging nicht: ${e.message || e}`, { kind: "error" });
   } finally {
