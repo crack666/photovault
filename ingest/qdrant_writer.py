@@ -242,6 +242,8 @@ class QdrantWriter:
             "caption_display": getattr(record, "caption_display", None),
             "caption_source": getattr(record, "caption_source", None),
             "caption_locked": bool(getattr(record, "caption_locked", False)),
+            "caption_stale": getattr(record, "caption_stale", None) or [],
+            "caption_file_due": bool(getattr(record, "caption_file_due", False)),
             "person_names": getattr(record, "person_names", None) or [],
             "annotations": getattr(record, "annotations", None) or [],
             "event_name": getattr(record, "event_name", None),

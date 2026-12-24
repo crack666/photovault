@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from qdrant_client.models import FieldCondition, Filter, IsEmptyCondition, MatchValue, PayloadField
 
 from api.qdrant_util import FACES, PHOTOS, client, visible
+from ingest.caption_names import nach_aenderung, nach_umbenennen
 from ingest.face_cluster import cluster_faces, person_id_from_name
 from ingest.face_matcher import FaceMatcher
 from api.people_index import invalidate as invalidate_people
@@ -808,7 +809,8 @@ def rename_person(person_id: str, req: RenameRequest) -> dict:
         ids, names = _renamed(payload, person_id, old_name, new_id, name)
         q.set_payload(
             collection_name=PHOTOS,
-            payload={"person_ids": ids, "person_names": names},
+            payload={"person_ids": ids, "person_names": names,
+                     **nach_umbenennen(payload, old_name, name, names)},
             points=[photo.id], wait=True,
         )
         touched.append(str(photo.id))
@@ -945,9 +947,16 @@ def sync_photo_persons(q, photo_ids: list[str]) -> list[str]:
             current.get("person_names") or []
         ) == names:
             continue
+        # Wer hier vom Foto genommen wird, war nicht drauf: auch nicht "vermutlich".
+        gone = set(current.get("person_ids") or []) - set(ids)
+        guesses = list(current.get("person_suggestions") or [])
+        kept = [g for g in guesses if g not in gone]
         q.set_payload(
             collection_name=PHOTOS,
-            payload={"person_ids": ids, "person_names": names},
+            payload={"person_ids": ids, "person_names": names,
+                     **({"person_suggestions": kept} if kept != guesses else {}),
+                     # Der Satz nennt womoeglich noch den alten Namen.
+                     **nach_aenderung(current, names)},
             points=[point_id],
             wait=True,
         )

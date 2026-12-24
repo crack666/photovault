@@ -857,7 +857,8 @@ spricht PhotoVault Ollama-Tags, mit `LITELLM_URL` die Pool-Aliasse
 
 `upsert` ersetzt das komplette Payload. Alles, was nicht aus der Datei
 rekonstruierbar ist, wird deshalb vorher gelesen und zurückgeschrieben:
-`caption_de`, `caption_source`, `caption_locked`, `annotations`, `person_ids`,
+`caption_de`, `caption_source`, `caption_locked`, `caption_stale`,
+`caption_file_due`, `annotations`, `person_ids`,
 `person_names`, `event_name`, `event_excluded` und `trashed_at`
 (`IngestPipeline.PRESERVE_FIELDS` in `ingest/pipeline.py`). Ohne das löscht ein
 `--skip-caption`-Lauf jede Caption und jede bestätigte Person, und ein Lauf mit
@@ -866,6 +867,19 @@ hier standen nur die ersten vier Felder.)* Dazu kommt seit 23.12.2026 ein von
 Hand gesetztes Datum (`date_source=accepted`), das bei PNG, HEIC und Video nur im
 Index steht. Lassen sich diese Felder nicht lesen, bricht der Lauf ab, statt sie zu
 überschreiben.
+
+### Beschreibungen folgen den Namen
+
+Wird ein Gesicht gelöst oder umgehängt, nennt der Satz des Modells womöglich
+noch den alten Namen. Das Foto trägt ihn dann in `caption_stale`
+(`ingest/caption_names.py`): Die Großansicht sagt es an, die Suche findet das
+Foto nicht mehr unter dem alten Namen, und „Bildbeschreibungen erzeugen“
+beschreibt es neu, samt Datei. Einfach austauschen ginge schief: Aus „A hält ein
+Baby“ würde „B hält ein Baby“, auch wenn B das Baby ist. Heißt dagegen dieselbe
+Person nur anders, wird der Name im Satz ersetzt; die Datei zieht der nächste
+Lauf nach (`caption_file_due`). Von Hand geschriebene Sätze ändert nichts davon,
+sie werden nur markiert. Was vor dem 24.12.2026 veraltet ist, zählt
+`python -m tools.caption_names`; `--apply` markiert es.
 
 ### Werkzeuge
 
@@ -881,6 +895,7 @@ python -m tools.thumbs --prune                        # verwaiste Kacheln loesch
 python -m tools.thumbs --warm                         # fehlende erzeugen
 python -m tools.video_kacheln messen --limit 100      # Video-Gesichter: zeigte die Kachel das falsche Bild? (#90)
 python -m tools.faces_reorient --dry-run --limit 50   # gedrehte Fotos neu erkennen (#37), GPU
+python -m tools.caption_names                         # Beschreibungen mit Namen, die auf keinem Gesicht stehen
 python -m tools.persons_check                         # Person auf dem Foto ohne passendes Gesicht? (#57)
 python -m tools.clip_vergleich --video-labels L.json   # CLIP L/14 gegen SigLIP 2 messen (#59), GPU
 python -m tools.reembed_image --dry-run               # SigLIP 2 fuer alle Fotos/Videos (#66), GPU

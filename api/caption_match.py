@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable
 
+from ingest.caption_names import ohne_alte_namen
 from ingest.captioner import unwrap_caption
 
 #: Funktionswörter, die in „Feuerwerk in der Nacht“ nicht mitgesucht werden.
@@ -47,7 +48,7 @@ def tokens(query: str) -> list[str]:
 
 def haystack(payload: dict[str, Any]) -> str:
     teile: list[str] = [
-        unwrap_caption(payload.get("caption_de")),
+        unwrap_caption(ohne_alte_namen(payload)),
         str(payload.get("caption_display") or ""),
         str(payload.get("folder_name") or ""),
         str(payload.get("location") or ""),
