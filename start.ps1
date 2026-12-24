@@ -91,7 +91,9 @@ function Test-PortFree([int]$Port) {
     # unter Windows an [::], und daneben gelingt ein Bind auf 127.0.0.1. Der Port
     # galt dann als frei, und `compose up` scheiterte an "port is already allocated".
     $c = [System.Net.Sockets.TcpClient]::new()
-    try { if ($c.ConnectAsync("127.0.0.1", $Port).Wait(300) -and $c.Connected) { return $false } } catch {} finally { $c.Dispose() }
+    try { if ($c.ConnectAsync("127.0.0.1", $Port).Wait(300) -and $c.Connected) { return $false } }
+    catch { Write-Verbose "Port $Port antwortet nicht" }
+    finally { $c.Dispose() }
     try {
         $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $Port)
         $l.Start(); $l.Stop(); return $true
@@ -492,7 +494,8 @@ function Update-Image {
     }
     if (-not $before) { return }
     # Die abgeloeste Fassung aufheben, damit `start.bat zurueck` sie findet.
-    if ((& docker image inspect -f '{{.Id}}' $image 2>$null) -ne $before) {
+    $after = & docker image inspect -f '{{.Id}}' $image 2>$null
+    if ($after -ne $before) {
         & docker tag "$($ImageRepo):zuletzt" "$($ImageRepo):vorher"
         Ok "Neue Fassung geladen. Klemmt etwas: start.bat zurueck"
     }

@@ -95,8 +95,10 @@ hinter [LiteLLM](https://docs.litellm.ai) oder direkt; hinter LiteLLM geht auch
 ein anderer Server, etwa llama-server. Der Docker-Verbund des
 Setup-Wizards bringt eines mit (Profil `ollama`, `start.bat` schaltet es ein; mit
 NVIDIA-Karte reicht das Skript die GPU durch, sonst rechnet der Prozessor). Wer
-schon ein Ollama hat, trägt im Wizard dessen Adresse ein — es muss dann auf allen
-Adressen lauschen (`OLLAMA_HOST=0.0.0.0`), sonst erreicht der Container es nicht.
+schon ein Ollama hat, trägt im Wizard dessen Adresse ein. Docker Desktop (Windows, macOS) erreicht es
+auch, wenn es nur auf `127.0.0.1` lauscht (unter Windows gemessen 25.12.2026 an einem
+Testdienst; vorher stand hier `OLLAMA_HOST=0.0.0.0`, das öffnet es im ganzen
+Heimnetz). Unter Linux `OLLAMA_HOST=172.17.0.1`, die Adresse der Docker-Brücke.
 Unter macOS ist ein natives Ollama die bessere Wahl: Docker Desktop reicht dort
 keine GPU durch. Zwei Wege, und welcher gilt, entscheidet `llm_mode()`
 (`ingest/ollama_client.py`):
@@ -301,7 +303,8 @@ die Bildbeschreibungen weg; die kommen später und dauern deutlich länger.
 Ab Werk ist PhotoVault **nur an dem Rechner erreichbar, auf dem es läuft**, und
 fragt dort nach nichts. Fürs Handy im eigenen WLAN schaltest du das Heimnetz ein:
 
-1. Im PhotoVault-Ordner `start.bat lan` ausführen (macOS/Linux: `bash start.sh lan`).
+1. Im PhotoVault-Ordner **`start-handy.bat`** doppelklicken (dasselbe wie
+   `start.bat lan`; macOS/Linux: `bash start.sh lan`).
 2. Auf der Seite, die sich öffnet (`http://localhost:8000/heimnetz`), ein Passwort wählen.
 3. QR-Code mit dem Handy abfotografieren, anmelden, zum Startbildschirm hinzufügen.
 

@@ -282,6 +282,14 @@ def _is_dir(p: Path) -> bool:
 BILDERORDNER = ("Pictures", "Bilder", "OneDrive/Pictures", "OneDrive/Bilder")
 
 
+def _hat_inhalt(p: Path) -> bool:
+    """Leere Ordner nicht vorschlagen: Windows legt sie auch fuer Dienstkonten an."""
+    try:
+        return any(not e.name.startswith(".") and e.name.lower() != "desktop.ini" for e in p.iterdir())
+    except OSError:
+        return False
+
+
 def _bilderordner(wurzel: Path) -> list[str]:
     """Die Bilder-Ordner der Benutzer unter der Startwurzel (`/host`)."""
     out: list[str] = []
@@ -293,7 +301,7 @@ def _bilderordner(wurzel: Path) -> list[str]:
         for u in nutzer:
             if u.name.startswith(".") or u.name in ("Public", "Default", "Default User", "All Users", "Shared"):
                 continue
-            out += [str(u / b) for b in BILDERORDNER if _is_dir(u / b)]
+            out += [str(u / b) for b in BILDERORDNER if _hat_inhalt(u / b)]
     return out
 
 

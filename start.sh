@@ -166,8 +166,9 @@ emit_override() {
 }
 
 write_override() {
-    local gpu="$1" api_gpu="${2:-$1}" roots
-    mapfile -t roots < <(photo_roots)
+    local gpu="$1" api_gpu="${2:-$1}" roots=() r
+    # Kein `mapfile`: macOS bringt bash 3.2 mit, und dort gibt es den Befehl nicht.
+    while IFS= read -r r; do roots+=("$r"); done < <(photo_roots)
     API_GPU="$api_gpu" emit_override "$SOURCES_FILE" "$gpu" "${roots[@]}" > "$OVERRIDE_FILE"
 }
 

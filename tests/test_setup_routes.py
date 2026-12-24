@@ -328,7 +328,9 @@ class TestOrdnerwaehlerImVerbund:
         from api.routes import sources
 
         for p in ("c/Users/ich/Pictures", "c/Users/ich/OneDrive/Bilder", "c/Users/Public/Pictures", "d/Fotos"):
-            (tmp_path / p).mkdir(parents=True)
+            (tmp_path / p / "Urlaub").mkdir(parents=True)
+        (tmp_path / "c/Users/Dienst/Pictures").mkdir(parents=True)          # leer
+        (tmp_path / "c/Users/Dienst/Pictures/desktop.ini").write_text("x")
         monkeypatch.setenv("PHOTOVAULT_BROWSE_ROOT", str(tmp_path))
         monkeypatch.setattr(sources, "FILE", str(tmp_path / "sources.txt"))
         assert sources.browse("")["suggested"] == [

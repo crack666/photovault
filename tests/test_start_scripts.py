@@ -326,3 +326,12 @@ class TestFassungen:
         assert lauf()[0] == 0 and lauf.tag() == "vorher"      # Doppelklick aktualisiert nicht wieder
         assert lauf("aktuell")[0] == 0 and lauf.tag() == "latest"
         assert lauf.vorher() == "eins"
+
+
+def test_start_sh_kommt_mit_bash_3_2_aus():
+    """macOS bringt bash 3.2 mit. Mit `mapfile` brach start.sh dort ab, bevor ein
+    Ordner eingebunden war (nachgestellt 25.12.2026 im Image bash:3.2)."""
+    import re
+
+    code = "\n".join(z.split("#", 1)[0] for z in (ROOT / "start.sh").read_text(encoding="utf-8").splitlines())
+    assert not re.search(r"\b(mapfile|readarray|declare -A|local -A)\b|\$\{\w+(,,|\^\^)", code)

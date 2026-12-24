@@ -183,10 +183,10 @@
           <p id="ollama-missing-text"></p>
           <p>Noch keins? Installieren: <a href="https://ollama.com/download" target="_blank" rel="noopener">ollama.com/download</a>
              — danach läuft Ollama im Hintergrund, ein Neustart ist nicht nötig; dann
-             oben „Eigenes Ollama auf diesem Rechner" und „Verbinden". Ein eigenes
-             Ollama muss auf allen Adressen lauschen, sonst erreicht PhotoVault es
-             nicht: Umgebungsvariable <code>OLLAMA_HOST=0.0.0.0</code> setzen und
-             Ollama neu starten.</p>
+             oben „Eigenes Ollama auf diesem Rechner" und „Verbinden". Unter Windows und
+             macOS genügt das. Nur unter Linux muss Ollama zusätzlich auf der Adresse
+             lauschen, unter der Docker den Rechner sieht:
+             <code>OLLAMA_HOST=172.17.0.1</code> setzen und Ollama neu starten.</p>
         </div>
         <div id="ollama-ok" hidden>
           <div class="card" id="gpu-card">
