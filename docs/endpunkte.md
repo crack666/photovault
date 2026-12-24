@@ -41,6 +41,7 @@ Reihenfolge: erst die Wege, die etwas auslösen, dann die nur lesenden.
 | POST | `/api/sources/add` | Nimmt einen Ordner in `sources.txt` auf; der nächste Lauf liest ihn ein | Netz, `JSON`, nur in der Bibliothek |
 | POST | `/api/sources/remove` | Streicht eine Zeile aus `sources.txt` | Netz, `JSON` |
 | POST | `/api/sources/toggle` | Schaltet eine Zeile in `sources.txt` an oder ab | Netz, `JSON` |
+| POST | `/api/upload` | **Legt eine neue Foto- oder Videodatei** unter der Handy-Quelle ab (`Vom Handy`), überschreibt nie | Netz, nur `application/octet-stream` (Preflight), nur bekannte Endungen, Größe und freier Platz begrenzt, nur unter einer eingetragenen Quelle |
 | POST | `/api/trash` | Merkt Fotos für den Papierkorb vor oder holt sie zurück; Dateien bleiben | Netz, `JSON`, umkehrbar |
 | POST | `/api/photos/annotate` | Ändert Notizen und Tags an Fotos im Index | Netz, `JSON` |
 | POST | `/api/photos/{point_id}/caption` | Setzt eine Bildbeschreibung von Hand | Netz, `JSON` |
@@ -82,6 +83,11 @@ Reihenfolge: erst die Wege, die etwas auslösen, dann die nur lesenden.
 | GET | `/api/persons/{person_id}/faces` | nur lesend | Netz |
 | GET | `/api/persons/{person_id}/photos` | nur lesend | Netz |
 | GET | `/api/albums` | nur lesend | Netz |
+| GET | `/api/library/timeline` | nur lesend | Netz |
+| GET | `/api/library/albums` | nur lesend | Netz |
+| GET | `/api/library/duplicates` | nur lesend, sieht je Kopie auf der Platte nach | Netz |
+| GET | `/api/library/download` | Gibt Originaldateien als ZIP heraus, ein Album oder bis zu 200 Fotos | Netz, nur in der Bibliothek |
+| GET | `/api/upload` | nur lesend | Netz |
 | GET | `/api/events/named` | nur lesend | Netz |
 | GET | `/api/events/suggestions` | nur lesend | Netz |
 | GET | `/api/events/unnamed` | nur lesend | Netz |

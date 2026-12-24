@@ -102,6 +102,8 @@ services:
       PHOTOVAULT_EMBED_MODEL: ${PHOTOVAULT_EMBED_MODEL:-}
       # Eigene Domain vor PhotoVault, mehrere mit Komma (api/main.py: host_allowed).
       PHOTOVAULT_HOSTS: ${PHOTOVAULT_HOSTS:-}
+      # Wohin "Vom Handy hereinholen" ablegt; leer = "Vom Handy" in der ersten Handy-Quelle.
+      PHOTOVAULT_UPLOAD_DIR: ${PHOTOVAULT_UPLOAD_DIR:-}
       MODEL_DIR: /models
     extra_hosts:
       - "host.docker.internal:host-gateway"

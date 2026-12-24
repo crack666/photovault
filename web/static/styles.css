@@ -581,7 +581,6 @@ nav { display: flex; gap: 8px; }
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 .search-what .hint { margin: 8px 0 0; }
-#search-meta { margin: 0 0 12px; }
 
 .hint { font-size: var(--fs-s); margin: 0; line-height: 1.4; }
 .opt { display: flex; gap: 16px; flex-wrap: wrap; font-size: var(--fs-m); color: var(--muted); }
@@ -903,3 +902,146 @@ nav { display: flex; gap: 8px; }
   color: #e0a13c; font-size: var(--fs-m); line-height: 1.45;
 }
 input:disabled, textarea:disabled { opacity: .5; cursor: not-allowed; }
+
+/* ---- Alle Fotos -------------------------------------------------------- */
+.btn { text-decoration: none; cursor: pointer; }
+.btn, .ph-acts .mini, .lb-acts .mini, .nothing .mini, .dups .mini { color: var(--text); }
+.btn.off { opacity: .45; pointer-events: none; }
+.vid {
+  position: absolute; left: 6px; bottom: 6px; padding: 1px 7px;
+  border-radius: var(--r-pill); background: #000b; color: #fff;
+  font-size: var(--fs-s); font-variant-numeric: tabular-nums; pointer-events: none;
+}
+.ph-head h1 { margin: 0; }
+.ph-head > .ghost { padding-left: 0; }
+.ph-head > p { margin: 2px 0 10px; }
+.ph-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.up-box {
+  margin-top: 12px; padding: 10px 14px 12px; border-radius: var(--r-l);
+  background: var(--card); border: 1px solid #33405a;
+}
+.up-box p { margin: 0 0 8px; }
+.ph-albums {
+  display: flex; gap: 10px; overflow-x: auto; margin: 16px 0 4px; padding-bottom: 6px;
+}
+.ph-album {
+  flex: 0 0 148px; width: 148px; padding: 0; text-align: left;
+  border-radius: var(--r-l); overflow: hidden; background: var(--card);
+}
+.ph-album img { display: block; width: 100%; height: 104px; object-fit: cover; background: #0b0d11; }
+.ph-album strong, .ph-album span {
+  display: block; padding: 0 10px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.ph-album strong { padding-top: 7px; font-size: var(--fs-l); }
+.ph-album span { padding-bottom: 9px; font-size: var(--fs-s); }
+.ph-filter { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; margin: 14px 0 4px; font-size: 13px; }
+.ph-filter select {
+  margin-left: auto; min-height: 34px; padding: 4px 8px; border-radius: var(--r-m);
+  background: #12151c; border: 1px solid #3a4254;
+}
+.ph-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px; }
+.ph-grid > p { grid-column: 1 / -1; }
+.ph-month { grid-column: 1 / -1; margin: 14px 0 4px; font-size: var(--fs-lead); }
+.ph-tile { position: relative; padding: 0; border-radius: 4px; overflow: hidden; background: #0b0d11; }
+.ph-tile img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
+.ph-grid.picking .ph-tile::after {
+  content: ""; position: absolute; right: 6px; top: 6px; width: 22px; height: 22px;
+  border-radius: 50%; border: 2px solid #fff; background: #0006;
+  color: var(--on-accent); font-weight: 700; line-height: 18px;
+}
+.ph-grid.picking .ph-tile.on::after { content: "✓"; background: var(--accent); border-color: var(--accent); }
+.ph-tile.on img { opacity: .6; }
+.ph-bar {
+  position: sticky; top: 8px; z-index: 4; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  margin: 8px 0; padding: 8px 12px; border-radius: var(--r-m);
+  background: var(--card); border: 1px solid #3a4254;
+}
+#ph-count { margin-right: auto; }
+.ph-more { display: block; margin: 20px auto; }
+.people-find {
+  width: 100%; margin: 12px 0; padding: 10px 14px; border-radius: var(--r-l);
+  background: #12151c; border: 1px solid #3a4254;
+}
+.person-more { width: 100%; }
+.person-more summary { cursor: pointer; color: var(--muted); font-size: var(--fs-s); padding: 6px; }
+.shot-cell { position: relative; display: block; }
+.shot-cell img { display: block; }
+.hit { position: relative; }
+.hit .vid { bottom: auto; top: 8px; left: 8px; }
+.face span.odd { background: #5c3a12; color: #ffdca8; }
+.pv-choices { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.pv-note .mini { margin-left: 10px; color: var(--text); }
+
+/* ---- Doppelte ---------------------------------------------------------- */
+.dups { margin: 14px 0; }
+.dup-groups { display: grid; gap: 8px; margin-top: 12px; }
+.dup {
+  display: flex; gap: 12px; align-items: flex-start; padding: 8px;
+  border-radius: var(--r-m); background: var(--card);
+}
+.dup img { width: 84px; height: 84px; object-fit: cover; border-radius: var(--r-s); flex: none; }
+.dup p { margin: 0 0 5px; font-size: var(--fs-l); overflow-wrap: anywhere; }
+.dup-extra { color: #f0c48a; }
+
+/* ---- Suche ------------------------------------------------------------- */
+.search-what { display: flex; gap: 8px; }
+.search-what #q-text { flex: 1; min-width: 0; }
+.search-desk > .search-examples { margin: 0; }
+.search-fine > summary { cursor: pointer; padding: 8px 0; color: var(--accent); }
+.search-fine > .search-card, .search-fine > .scope-bar { margin-bottom: 12px; }
+#search-top { scroll-margin-top: 10px; }
+.nothing { grid-column: 1 / -1; }
+.nothing-ways { display: flex; flex-wrap: wrap; gap: 8px; }
+.nothing a { color: var(--accent); }
+.nothing a.btn { color: var(--text); }
+
+/* ---- Großansicht ------------------------------------------------------- */
+.lb-acts { display: flex; gap: 8px; justify-content: center; }
+.lb-acts .mini { background: #ffffff1f; }
+.lb-info .fs { margin-bottom: 12px; }
+.lb-info .lb-capedit { margin: 0 0 14px; border-top: 0; padding-top: 0; }
+.lb-tech { margin-top: 14px; border-top: 1px solid #2a3140; padding-top: 10px; }
+.lb-tech summary { cursor: pointer; color: var(--muted); font-size: var(--fs-m); margin-bottom: 8px; }
+
+/* ---- Leiste und Handy --------------------------------------------------
+   Unten statt oben, weil der Daumen dort ist: drei Reiter und „Mehr“. */
+.nav-more { display: none; }
+@media (max-width: 760px) {
+  .top { padding: 10px 16px; }
+  .view { margin-top: 14px; }
+  body { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
+  #nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; gap: 4px;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+    background: #171b22; border-top: 1px solid #2a2e38; justify-content: space-around;
+  }
+  #nav .tab { flex: 1; min-height: 44px; text-align: center; padding: 8px 4px; }
+  #nav .tab.more { display: none; }
+  #nav .nav-more { display: block; }
+  #nav.open { flex-wrap: wrap; }
+  #nav.open .tab.more { display: block; flex: 1 0 45%; order: -1; background: #232a36; line-height: 28px; }
+  #nav.open .tab.more.on { background: var(--accent); }
+  .ph-grid { grid-template-columns: repeat(3, 1fr); gap: 3px; }
+  .ph-filter .scope-chip { padding: 4px 10px; }
+  body .pv-note { bottom: calc(72px + env(safe-area-inset-bottom)); width: calc(100vw - 32px); }
+  .person-head { flex-wrap: wrap; }
+  .person-head > button { margin-left: 0; }
+  .mini { min-height: 38px; }
+  /* Unter 16 px vergrößert iOS die ganze Seite, sobald man ins Feld tippt. */
+  input, select, textarea, .lb-capedit textarea { font-size: 16px; }
+  /* 100vh zählt am Handy die Adressleiste mit; das Bild rutschte darunter. */
+  .lightbox { height: 100dvh; bottom: auto; padding: 56px 8px calc(10px + env(safe-area-inset-bottom)); gap: 8px; }
+  .lightbox figure { flex: 1 1 0; min-height: 0; max-height: none; }
+  .lightbox img, .lightbox video,
+  .lightbox.info-off img, .lightbox.info-off video { max-width: 100%; max-height: none; min-height: 0; flex: 0 1 auto; }
+  .lightbox figcaption { max-height: 5.5em; overflow-y: auto; flex: none; }
+  .lb-acts { flex: none; }
+  .lb-info { max-height: 62dvh; flex: 0 1 auto; }
+  .lb-nav { background: #0008; }
+  .lightbox:not(.info-off) .lb-nav { top: 120px; }
+  .people-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .results { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .hit .notes { display: none; }
+  .lightbox.info-off .lb-reveal { writing-mode: horizontal-tb; transform: none; padding: 10px 28px; }
+  .lb-date-accept p { flex-basis: 100%; }
+}

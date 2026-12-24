@@ -20,12 +20,14 @@ from api.routes import (
     faces,
     ingest,
     jobs,
+    library,
     persons,
     photos,
     search,
     setup,
     sources,
     trash,
+    upload,
 )
 
 logger = logging.getLogger(__name__)
@@ -92,6 +94,8 @@ app.include_router(photos.router, prefix="/api/photos", tags=["photos"])
 app.include_router(jobs.router, prefix="/api/jobs", tags=["jobs"])
 app.include_router(events.router, prefix="/api/events", tags=["events"])
 app.include_router(albums.router, prefix="/api/albums", tags=["albums"])
+app.include_router(library.router, prefix="/api/library", tags=["library"])
+app.include_router(upload.router, prefix="/api/upload", tags=["upload"])
 app.include_router(ingest.router, prefix="/api/ingest", tags=["ingest"])
 app.include_router(capabilities.router, prefix="/api/capabilities", tags=["capabilities"])
 app.include_router(trash.router, prefix="/api/trash", tags=["trash"])

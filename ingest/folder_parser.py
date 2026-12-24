@@ -1,6 +1,7 @@
 """Folder-Parser: _photovault.json + Ordner-/Datei-Namen als Kontext."""
 from __future__ import annotations
 import json, logging, re
+from datetime import date
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -58,6 +59,24 @@ def album_dir(path: Path, max_up: int = 2, root: Path | None = None) -> Path:
             return current
         current = parent
     return current
+
+
+def _prefer_day(result: dict, year: str, month: str, day: str) -> None:
+    """Den Tag aus dem Dateinamen nehmen, wenn das Album ihm nicht widerspricht.
+
+    Bis 24.12.2026 gewann das Jahr aus dem Ordnernamen immer: Ein Video
+    `VID_20260810_140212.mp4` in „Kroatien 2026“ stand am 1. Januar, weitab
+    von den Urlaubsfotos. Bei verschiedenen Jahren gilt weiter das Album.
+    """
+    hint = result["date_hint"]
+    if hint and str(hint) != year:
+        return
+    try:
+        date(int(year), int(month), int(day))
+    except ValueError:
+        return
+    result["date_hint"] = f"{year}-{month}-{day}"
+    result["date_hint_source"] = "filename"
 
 
 class FolderParser:
@@ -140,24 +159,19 @@ class FolderParser:
         wa = RE_WHATSAPP.search(filename)
         if wa:
             result["sequence"] = int(wa.group(4))
-            if not result["date_hint"]:
-                result["date_hint"] = f"{wa.group(1)}-{wa.group(2)}-{wa.group(3)}"
-                result["date_hint_source"] = "filename"
+            _prefer_day(result, *wa.groups()[:3])
             return result
 
         sm = RE_SEQUENCE.search(filename)
         if sm:
             result["sequence"] = int(sm.group(2))
-        if not result["date_hint"]:
-            # Beide Schreibweisen fragen und die nehmen, die *vorne* im Namen
-            # steht: dort steht das Aufnahmedatum, dahinter haengen Kopien,
-            # Screenshots und Exporte ihr eigenes an (#47).
-            found = [m for m in (RE_DATE_IN_NAME.search(filename),
-                                 RE_COMPACT_DATE.search(filename)) if m]
-            if found:
-                dm = min(found, key=lambda m: m.start())
-                result["date_hint"] = f"{dm.group(1)}-{dm.group(2)}-{dm.group(3)}"
-                result["date_hint_source"] = "filename"
+        # Beide Schreibweisen fragen und die nehmen, die *vorne* im Namen
+        # steht: dort steht das Aufnahmedatum, dahinter haengen Kopien,
+        # Screenshots und Exporte ihr eigenes an (#47).
+        found = [m for m in (RE_DATE_IN_NAME.search(filename),
+                             RE_COMPACT_DATE.search(filename)) if m]
+        if found:
+            _prefer_day(result, *min(found, key=lambda m: m.start()).groups())
         return result
 
     def _find_folder_json(self, path: Path) -> dict | None:

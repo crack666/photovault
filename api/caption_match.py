@@ -6,8 +6,8 @@ Sofa über ein Bier, weil der Vektor vor allem „Jonas Meyer, Wohnung“
 kodiert. Ohne eine Prüfung gegen die Wörter selbst ist die Rangfolge
 Rauschen, und 90 Fotos heißen Treffer.
 
-Die harte Frage ist deshalb: steht das Wort in Beschreibung, Tags, Notiz
-oder Album? Fehlt es, ist die ehrliche Antwort leer -- nicht „hier sind
+Die harte Frage ist deshalb: steht das Wort in Beschreibung, Tags, Notiz,
+Album oder im Namen einer benannten Person darauf? Fehlt es, ist die ehrliche Antwort leer -- nicht „hier sind
 irgendwelche Fotos der Person“.
 """
 from __future__ import annotations
@@ -46,7 +46,7 @@ def tokens(query: str) -> list[str]:
     return out
 
 
-def haystack(payload: dict[str, Any]) -> str:
+def haystack(payload: dict[str, Any], aliases: dict[str, list[str]] | None = None) -> str:
     teile: list[str] = [
         unwrap_caption(ohne_alte_namen(payload)),
         str(payload.get("caption_display") or ""),
@@ -54,20 +54,36 @@ def haystack(payload: dict[str, Any]) -> str:
         str(payload.get("location") or ""),
         str(payload.get("event_name") or ""),
     ]
-    for key in ("scene_tags", "annotations"):
+    for pid in payload.get("person_ids") or []:
+        teile.extend((aliases or {}).get(pid, ()))
+    for key in ("scene_tags", "annotations", "person_names"):
         teile.extend(str(x) for x in (payload.get(key) or []))
     return fold(" ".join(teile))
 
 
-def payload_matches(payload: dict[str, Any], terms: Iterable[str]) -> bool:
+def payload_matches(payload: dict[str, Any], terms: Iterable[str],
+                    aliases: dict[str, list[str]] | None = None) -> bool:
     """Jedes Wort muss als Wortanfang vorkommen -- „balkon“ trifft „Balkone“."""
-    text = haystack(payload)
+    text = haystack(payload, aliases)
     if not text:
         return False
-    for term in terms:
-        if not re.search(rf"(?<![a-z0-9]){re.escape(term)}", text):
-            return False
-    return True
+    return all(_starts_word(term, text) for term in terms)
+
+
+def _starts_word(term: str, text: str) -> bool:
+    return re.search(rf"(?<![a-z0-9]){re.escape(term)}", text) is not None
+
+
+def named_like(terms: Iterable[str], people: list[dict]) -> list[str]:
+    """Personen, deren Name oder Spitzname mit einem der Woerter beginnt.
+
+    Bis 24.12.2026 fand der Suchsatz „Mila“ nur Fotos, in deren Album oder
+    Beschreibung das Wort stand, nicht die Fotos von Mila (#99).
+    """
+    words = list(terms)
+    return [p["id"] for p in people
+            if any(_starts_word(t, fold(" ".join([p["name"], *(p.get("aliases") or [])])))
+                   for t in words)]
 
 
 def collapse_copies(points: list) -> list:

@@ -99,6 +99,13 @@ export function evDate(iso) {
   return `${Number(d)}. ${MONTHS[Number(m) - 1]} ${y}`;
 }
 
+/** Dreieck und Dauer auf der Kachel — ein Standbild sieht sonst aus wie ein Foto. */
+export function videoBadge(p) {
+  if (!p || p.kind !== "video") return "";
+  const s = Math.round(Number(p.duration_s) || 0);
+  return `<span class="vid">▶${s ? ` ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}` : ""}</span>`;
+}
+
 export function faceStatsLine(s) {
   if (!s) return "";
   const named = s.faces_named ?? s.faces_labeled ?? 0;

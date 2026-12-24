@@ -39,7 +39,7 @@ NEIGHBOR_MAX_GAP = timedelta(hours=12)
 #: Ordner, die keine Gelegenheit benennen. Dump-Alben ohne Personen sollen
 #: keine Nachbar-Vorschläge erzeugen — dort ist der Zufall zu groß.
 RE_GENERIC_ALBUM = re.compile(
-    r"^(fotos?|photos?|bilder|images?|pictures?|handyfotos?|handypics|dcim|"
+    r"^(fotos?|photos?|bilder|images?|pictures?|handyfotos?|handypics|vom handy|dcim|"
     r"camera|kamera|whatsapp( images)?|sent|screenshots?|download|neuer ordner|"
     r"unsortiert|sonstiges|div(erse)?|misc)$",
     re.IGNORECASE,

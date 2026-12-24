@@ -23,8 +23,7 @@ export async function loadAtlas() {
   const res = await fetch(SRC, { cache: "no-cache" });
   if (!res.ok) {
     throw new Error(
-      "Noch keine Karte gerechnet. Einmal ausführen:\n" +
-      "    python -m tools.atlas_build",
+      "Noch keine Karte gerechnet. Das geht unter Mehr → Jobs, Schritt „Karte neu rechnen“.",
     );
   }
   const raw = await res.json();

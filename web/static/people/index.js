@@ -12,7 +12,7 @@ import { api, cropUrl } from "../core/api.js";
 import { $, escapeHtml } from "../core/dom.js";
 import { askConfirm, askText, notify } from "../core/modal.js";
 import { personFromUrl, rememberPerson } from "../core/nav.js";
-import { forgetPeopleList, setPeopleList } from "../core/people.js";
+import { forgetPeopleList, peopleList, setPeopleList } from "../core/people.js";
 import { fillGallery } from "../gallery/index.js";
 
 function personCard(p, { onOpen, extraActions } = {}) {
@@ -25,13 +25,13 @@ function personCard(p, { onOpen, extraActions } = {}) {
     <div class="who">${escapeHtml(p.name)}</div>
     <div class="muted">${p.face_count} Gesicht${p.face_count === 1 ? "" : "er"}</div>
     ${(p.aliases || []).length ? `<div class="muted aliases">„${p.aliases.map(escapeHtml).join("“, „")}“</div>` : ""}
-    <div class="person-actions">
+    <details class="person-more"${window.innerWidth > 760 ? " open" : ""}><summary>Ändern</summary><div class="person-actions">
       <button type="button" class="mini rename">Umbenennen</button>
       <button type="button" class="mini alias">Spitznamen</button>
       <button type="button" class="mini mute">${p.pin === "muted" ? "Wieder zeigen" : "Ausblenden"}</button>
       <button type="button" class="mini undo">Zuordnung lösen</button>
       ${extraActions || ""}
-    </div>`;
+    </div></details>`;
   el.querySelector(".avatar").addEventListener("click", () => (onOpen || openPersonPhotos)(p));
   el.querySelector(".who").addEventListener("click", () => (onOpen || openPersonPhotos)(p));
   el.querySelector(".who").style.cursor = "pointer";
@@ -66,10 +66,25 @@ export async function loadPeople() {
   // Zurueck aus einem anderen Tab: steht die Person noch offen, gehoert sie
   // wieder in die Adresse (der Tab-Wechsel hat sie dort entfernt).
   if (openPersonId && $("people-overview").classList.contains("hidden")) rememberPerson(openPersonId);
-  const people = await api("/api/persons");
-  setPeopleList(people);
+  setPeopleList(await api("/api/persons"));
+  paintPeople();
+}
+
+/** Ab so vielen Personen lohnt das Suchfeld; darunter ist alles auf einen Blick da. */
+const FIND_FROM = 8;
+
+function paintPeople() {
+  const all = peopleList();
+  $("people-find").classList.toggle("hidden", all.length < FIND_FROM);
+  const needle = $("people-find").value.trim().toLowerCase();
+  const people = !needle ? all : all.filter((p) =>
+    [p.name, ...(p.aliases || [])].some((n) => String(n).toLowerCase().includes(needle)));
   const box = $("people-list");
   box.innerHTML = "";
+  if (all.length && !people.length) {
+    box.innerHTML = `<p class="muted">Niemand mit „${escapeHtml(needle)}“.</p>`;
+    return;
+  }
   if (!people.length) {
     box.innerHTML = "<p class='muted'>Noch keine zugeordneten Personen.</p>";
     return;
@@ -88,10 +103,11 @@ export async function loadPeople() {
 
 /* ---- Fotos einer Person, chronologisch ---- */
 
-async function openPersonPhotos(p) {
+async function openPersonPhotos(p, { push = true } = {}) {
   showPane("person-photos");
   openPersonId = p.id;
-  rememberPerson(p.id);
+  // Ein Schritt im Verlauf: Zurück führt zur Übersicht, nicht aus der App.
+  rememberPerson(p.id, { push });
   $("pp-name").textContent = p.name;
   $("pp-face").src = `${cropUrl(p.cover_face_id)}?size=160`;
   $("pp-meta").textContent = "Lade Fotos …";
@@ -209,14 +225,25 @@ export async function openPersonFromUrl() {
   if (!id) return;
   const people = await api("/api/persons");
   const p = people.find((x) => x.id === id);
-  if (p) openPersonPhotos(p);
+  if (p) openPersonPhotos(p, { push: false });
   else rememberPerson("");
+}
+
+/** Nach Zurück oder Vor: zeigen, was die Adresse nennt. */
+export function syncPeople() {
+  const id = personFromUrl();
+  if (id === openPersonId) return;
+  if (id) openPersonFromUrl();
+  else { showPane("people-overview"); loadPeople(); }
 }
 
 
 /* Einzelne Gesichter korrigieren: Clustering irrt sich, und dann steckt
    ein fremdes Gesicht in einer sonst richtigen Gruppe. */
 const selectedFaces = new Set();
+//: Unter dieser Ähnlichkeit zum Durchschnitt der Person ist ein Gesicht
+//: verdächtig. Dieselbe Schwelle, ab der das Gruppieren zwei Gesichter trennt.
+const ODD_ONE = 0.4;
 
 async function openPersonFaces(p) {
   selectedFaces.clear();
@@ -234,8 +261,9 @@ async function openPersonFaces(p) {
     const el = document.createElement("button");
     el.type = "button";
     el.className = "face";
-    const pct = f.score == null ? "" : `${Math.round(f.score * 100)}%`;
-    el.innerHTML = `<img loading="lazy" src="${cropUrl(f.face_id)}?size=160" alt="" /><span>${pct}</span>`;
+    // Eine Prozentzahl half nicht: sie sagte, wie sicher es *ein* Gesicht ist.
+    const odd = f.fit != null && f.fit < ODD_ONE;
+    el.innerHTML = `<img loading="lazy" src="${cropUrl(f.face_id)}?size=160" alt="" />${odd ? "<span class='odd'>unähnlich</span>" : ""}`;
     el.addEventListener("click", () => {
       selectedFaces.has(f.face_id) ? selectedFaces.delete(f.face_id) : selectedFaces.add(f.face_id);
       el.classList.toggle("on", selectedFaces.has(f.face_id));
@@ -341,6 +369,7 @@ export function bindPeople() {
   if (bound) return;
   bound = true;
 
+  $("people-find").addEventListener("input", paintPeople);
   $("btn-select-mode").addEventListener("click", () => {
     selectMode = !selectMode;
     $("btn-select-mode").classList.toggle("on", selectMode);
@@ -401,6 +430,8 @@ export function bindPeople() {
       lead: "Bestehender oder neuer Name.",
       placeholder: "Name",
       ok: "Zuordnen",
+      choices: peopleList().filter((p) => p.id !== $("person-detail").dataset.personId)
+        .slice(0, 12).map((p) => p.name),
     });
     if (!name) return;
     try {
