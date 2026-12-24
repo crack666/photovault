@@ -675,8 +675,9 @@ def person_faces(person_id: str, limit: int = 500) -> dict:
     if not faces:
         raise HTTPException(404, f"Person '{person_id}' nicht gefunden")
     name = (faces[0].payload or {}).get("person_name") or person_id
+    fit = _fit_to_person(faces)
     items = []
-    for face in faces[:limit]:
+    for face in faces:
         payload = face.payload or {}
         items.append(
             {
@@ -684,11 +685,30 @@ def person_faces(person_id: str, limit: int = 500) -> dict:
                 "photo_id": payload.get("photo_id"),
                 "file_path": payload.get("file_path"),
                 "score": payload.get("score"),
+                "fit": fit.get(str(face.id)),
             }
         )
-    # Schwächste Detektionen zuerst: dort stecken die Fehlzuordnungen.
-    items.sort(key=lambda f: f["score"] if f["score"] is not None else 1.0)
-    return {"id": person_id, "name": name, "total": len(faces), "faces": items}
+    # Unähnlichste zuerst, und erst danach kürzen. Bis 24.12.2026 stand hier die
+    # Sicherheit, dass es *überhaupt* ein Gesicht ist: ein scharfes Foto der
+    # falschen Person landete damit ganz hinten.
+    items.sort(key=lambda f: (f["fit"] if f["fit"] is not None else 1.0,
+                              f["score"] if f["score"] is not None else 1.0))
+    return {"id": person_id, "name": name, "total": len(faces), "faces": items[:limit]}
+
+
+def _fit_to_person(faces: list) -> dict[str, float]:
+    """Wie gut jedes Gesicht zum Durchschnitt dieser Person passt (Kosinus)."""
+    import numpy as np
+
+    withvec = [(str(f.id), f.vector) for f in faces if isinstance(f.vector, list)]
+    if len(withvec) < 3:
+        # Bei zweien passt jedes gleich gut zur Mitte.
+        return {}
+    m = np.asarray([v for _, v in withvec], dtype=np.float32)
+    m /= np.linalg.norm(m, axis=1, keepdims=True) + 1e-9
+    mean = m.mean(axis=0)
+    mean /= np.linalg.norm(mean) + 1e-9
+    return {fid: round(float(s), 3) for (fid, _), s in zip(withvec, m @ mean)}
 
 
 @router.post("/faces/unassign")

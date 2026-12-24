@@ -8,7 +8,8 @@ from typing import Literal, Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from api.caption_match import collapse_copies, payload_matches, tokens as caption_tokens
+from api.caption_match import collapse_copies, named_like, payload_matches
+from api.caption_match import tokens as caption_tokens
 from api.qdrant_util import client as qdrant, visible
 from api.query import QueryNode
 from ingest.captioner import unwrap_caption
@@ -180,6 +181,9 @@ class QuerySearchResponse(BaseModel):
     #: Wahr, wenn die Liste eine Rangfolge ist und oben abgeschnitten wurde --
     #: dann sind es „die N ähnlichsten", nicht „alle Treffer".
     ranked: bool = False
+    #: Nur wenn ein Satz aus mehreren Woertern nichts trifft: wie oft jedes
+    #: Wort fuer sich vorkommt. Sonst endet die Suche in einer Sackgasse.
+    words: list[dict] = []
 
 
 @router.post("/query", response_model=QuerySearchResponse)
@@ -205,7 +209,7 @@ def search_by_query(req: QuerySearchRequest) -> QuerySearchResponse:
 
     try:
         if req.caption_query:
-            points, total = _caption_hits(
+            points, total, words = _caption_hits(
                 client, filter_, req.caption_query,
                 limit=req.limit, offset=req.offset,
                 ids_only=req.ids_only, min_score=req.caption_min_score,
@@ -227,6 +231,7 @@ def search_by_query(req: QuerySearchRequest) -> QuerySearchResponse:
                 returned=len(results),
                 offset=req.offset,
                 results=results,
+                words=words,
                 ranked=True,
                 expression=expression or "alle Fotos",
                 conditions=count_conditions(req.query),
@@ -338,13 +343,50 @@ def _caption_hits(client, filter_, query: str, *, limit: int, offset: int,
         score_threshold=min_score,
         with_payload=True,
     ).points
+    words: list[dict] = []
     if terms:
-        points = [p for p in points if payload_matches(p.payload or {}, terms)]
+        from api.people_index import known_persons
+
+        people = known_persons(client)
+        aliases = {p["id"]: p.get("aliases") or [] for p in people}
+        points = _with_photos_of(client, filter_, named_like(terms, people), points)
+        candidates = points
+        points = [p for p in points if payload_matches(p.payload or {}, terms, aliases)]
+        if not points and len(terms) > 1:
+            for term in terms:
+                hits = collapse_copies(
+                    [p for p in candidates if payload_matches(p.payload or {}, [term], aliases)])
+                if hits:
+                    words.append({"word": term, "count": len(hits)})
     points = collapse_copies(points)
     total = len(points)
     if ids_only:
-        return points, total
-    return points[offset:offset + limit], total
+        return points, total, words
+    return points[offset:offset + limit], total, words
+
+
+def _with_photos_of(client, filter_, person_ids: list[str], points: list) -> list:
+    """Zu den Kandidaten des Vektors alle Fotos der genannten Personen.
+
+    Der Vektor liefert hoechstens `IDS_RANK_LIMIT`. Wer auf mehr Fotos ist,
+    waere sonst nur zum Teil zu finden, und die Trefferzahl stimmte nicht.
+    """
+    if not person_ids:
+        return points
+    from qdrant_client.models import FieldCondition, Filter, MatchAny
+
+    seen = {p.id for p in points}
+    out, offset = list(points), None
+    while True:
+        batch, offset = client.scroll(
+            collection_name=COLLECTION, limit=1024, offset=offset,
+            scroll_filter=Filter(must=[
+                filter_, FieldCondition(key="person_ids", match=MatchAny(any=person_ids))]),
+            with_payload=True, with_vectors=False,
+        )
+        out.extend(p for p in batch if p.id not in seen)
+        if offset is None:
+            return out
 
 
 @router.post("")
@@ -429,7 +471,7 @@ def search(req: SearchRequest) -> SearchResponse:
     # wie "keine Treffer" und bliebe unbemerkt.
     try:
         if req.caption_query:
-            points, total = _caption_hits(
+            points, total, _ = _caption_hits(
                 client, filter_, req.caption_query,
                 limit=req.limit, offset=req.offset,
                 ids_only=False, min_score=req.caption_min_score,

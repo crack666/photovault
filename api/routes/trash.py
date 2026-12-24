@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from api.archive import source_unavailable
 from api.qdrant_util import FACES, PHOTOS, TRASH_KEY, client
+from api.routes import library
 from api.thumbs import drop_cached
 from ingest import image_space
 
@@ -76,6 +77,7 @@ def set_trash(req: TrashRequest) -> dict:
     except Exception as e:
         logger.exception("Trash failed")
         raise HTTPException(500, f"Papierkorb fehlgeschlagen: {e}") from e
+    library.forget()
     return {"trashed" if req.trashed else "restored": len(req.photo_ids)}
 
 
@@ -263,6 +265,7 @@ def empty_trash(req: EmptyTrashRequest) -> dict:
     except Exception as e:
         logger.exception("Trash delete failed")
         raise HTTPException(500, f"Index aufräumen fehlgeschlagen: {e}") from e
+    library.forget()
 
     # Mit Inhalts-Hash: unter dem liegen die Kacheln seit Stufe 3. Nur mit
     # dem Pfad war das ein Leerlauf, und das Geisterbild blieb.
