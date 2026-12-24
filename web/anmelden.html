@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#111318" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>PhotoVault — Anmelden</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/static/icons/192.png" />
+  <link rel="apple-touch-icon" href="/static/icons/180.png" />
+  <!-- Alles in dieser einen Datei: vor der Anmeldung liefert der Server sonst nichts aus. -->
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px;
+           background: #111318; color: #f2f4f8; font: 16px/1.5 system-ui, sans-serif; }
+    main { width: min(360px, 100%); }
+    img { display: block; width: 72px; height: 72px; border-radius: 16px; margin-bottom: 16px; }
+    h1 { margin: 0 0 4px; font-size: 1.5rem; }
+    p { margin: 0 0 16px; color: #9aa3b2; }
+    label { display: block; margin-bottom: 6px; }
+    input, button { width: 100%; min-height: 48px; border-radius: 10px; font: inherit; }
+    input { padding: 0 12px; background: #1c1f27; color: inherit; border: 1px solid #3a4457; }
+    button { margin-top: 12px; border: 0; background: #8ab4ff; color: #0b1020; font-weight: 600; }
+    button:disabled { opacity: .6; }
+    :focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }
+    #fehler { min-height: 1.5em; margin: 12px 0 0; color: #e8b0ad; }
+    [hidden] { display: none; }
+  </style>
+</head>
+<body data-bereit="{{bereit}}">
+  <main>
+    <img src="/static/icons/192.png" alt="" />
+    <h1>PhotoVault</h1>
+    <form id="form" hidden>
+      <p>Einmal anmelden, dieses Gerät bleibt danach angemeldet.</p>
+      <input type="text" name="username" autocomplete="username" value="PhotoVault" hidden />
+      <label for="pw">Passwort</label>
+      <input id="pw" type="password" autocomplete="current-password" required autofocus />
+      <button id="los">Anmelden</button>
+      <p id="fehler" role="alert"></p>
+    </form>
+    <div id="zu" hidden>
+      <p>Von hier aus ist PhotoVault noch gesperrt, weil kein Passwort gewählt ist.</p>
+      <p>Öffne am Rechner, auf dem PhotoVault läuft, diese Adresse und wähle eines:<br />
+        <b>http://localhost:{{port}}/heimnetz</b></p>
+      <button type="button" id="neu">Erneut versuchen</button>
+    </div>
+  </main>
+<script>
+const $ = (id) => document.getElementById(id);
+const bereit = document.body.dataset.bereit === "ja";
+$("form").hidden = !bereit;
+$("zu").hidden = bereit;
+$("neu").addEventListener("click", () => location.reload());
+
+/* Nur auf dieser Seite weiter: „weiter“ steht in der Adresse, und die kann jeder verschicken. */
+function ziel() {
+  try {
+    const u = new URL(new URLSearchParams(location.search).get("weiter") || "/", location.origin);
+    if (u.origin === location.origin && u.pathname !== "/anmelden") return u.pathname + u.search;
+  } catch { /* unlesbar */ }
+  return "/";
+}
+
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("los").disabled = true;
+  $("fehler").textContent = "";
+  try {
+    const r = await fetch("/api/heimnetz/anmelden", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ passwort: $("pw").value }),
+    });
+    if (r.ok) { location.replace(ziel()); return; }
+    const d = await r.json().catch(() => ({}));
+    $("fehler").textContent = typeof d.detail === "string" ? d.detail : `Das ging nicht (${r.status}).`;
+    $("pw").select();
+  } catch {
+    $("fehler").textContent = "PhotoVault antwortet nicht. Ist der Rechner an?";
+  }
+  $("los").disabled = false;
+});
+</script>
+</body>
+</html>

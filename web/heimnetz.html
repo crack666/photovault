@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PhotoVault — Handy im Heimnetz</title>
+  <link rel="icon" href="/static/icons/192.png" />
+  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/core/ui.css" />
+  <style>
+    main.hn { max-width: 720px; }
+    .hn section { margin: 0 0 28px; }
+    .hn h2 { font-size: var(--fs-lead); margin: 0 0 8px; }
+    .hn p, .hn li { line-height: 1.55; }
+    .hn code { background: var(--chip); padding: 2px 6px; border-radius: var(--r-s); }
+    .hn .zeile { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .hn input { min-height: 40px; min-width: 240px; }
+    .hn .qr { width: 220px; max-width: 100%; }
+    .hn .qr svg { display: block; width: 100%; height: auto; }
+    .hn figure { margin: 0 24px 16px 0; display: inline-block; }
+    .hn figcaption { margin-top: 6px; overflow-wrap: anywhere; }
+    .hn #msg:not(:empty) { padding: 10px 12px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-m); }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">PhotoVault</div>
+    <nav id="nav"></nav>
+  </header>
+  <main class="view hn">
+    <h1>PhotoVault am Handy, im eigenen Netz</h1>
+    <p id="msg" role="status"></p>
+
+    <div id="pc" class="hidden">
+      <section>
+        <h2>1. Passwort</h2>
+        <p id="pw-stand"></p>
+        <form id="pw-form" class="zeile">
+          <input type="text" name="username" autocomplete="username" value="PhotoVault" hidden />
+          <input id="pw1" type="password" autocomplete="new-password" aria-label="Neues Passwort" placeholder="Neues Passwort" required />
+          <input id="pw2" type="password" autocomplete="new-password" aria-label="Passwort wiederholen" placeholder="Noch einmal" required />
+          <button class="primary">Speichern</button>
+        </form>
+        <p class="muted" id="pw-hinweis"></p>
+      </section>
+
+      <section>
+        <h2>2. Heimnetz einschalten</h2>
+        <p id="an-stand"></p>
+      </section>
+
+      <section id="verbinden" class="hidden">
+        <h2>3. Am Handy öffnen</h2>
+        <p>Das Handy muss im selben WLAN sein. Kamera auf den Code halten oder die Adresse eintippen, dann mit dem Passwort anmelden.</p>
+        <div id="adressen"></div>
+        <p><b>Zum Startbildschirm hinzufügen:</b> iPhone: in Safari „Teilen“, dann „Zum Home-Bildschirm“ (dort einmal neu anmelden). Android: in Chrome „⋮“, dann „Zum Startbildschirm hinzufügen“.</p>
+        <p class="muted">Kommt nichts an, sperrt meist die Firewall dieses Rechners oder das Handy ist im Gäste-WLAN.</p>
+      </section>
+
+      <section id="geraete-box" class="hidden">
+        <h2>Angemeldete Geräte</h2>
+        <ul id="geraete"></ul>
+        <div class="zeile">
+          <button type="button" id="alle-ab">Alle Geräte abmelden</button>
+          <button type="button" id="pw-weg">Zugang sperren (Passwort löschen)</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Was über das Heimnetz nicht geht</h2>
+        <p>Der Knopf „Teilen“ in der Großansicht und der Notizblock des Browsers brauchen https, und das gibt es für eine Adresse im Heimnetz nicht ohne Warnseiten oder einen fremden Dienst. Stattdessen: „Herunterladen“ tippen und das Bild aus der Galerie des Handys teilen.</p>
+        <p>Ohne https laufen Bilder und Passwort lesbar durch das eigene WLAN. Nimm deshalb ein Passwort, das du sonst nirgends benutzt, und schalte das Heimnetz nicht in einem fremden WLAN ein.</p>
+      </section>
+    </div>
+
+    <div id="handy" class="hidden">
+      <p>Dieses Gerät ist angemeldet. Passwort, Adresse und Geräteliste gibt es nur an dem Rechner, auf dem PhotoVault läuft.</p>
+      <button type="button" id="ab">Dieses Gerät abmelden</button>
+    </div>
+  </main>
+
+<script type="module">
+import { renderNav } from "/static/core/nav.js";
+import { api } from "/static/core/api.js";
+import { $, escapeHtml } from "/static/core/dom.js";
+
+renderNav($("nav"), { active: "" });
+const say = (t) => { $("msg").textContent = t; };
+const show = (id, on) => $(id).classList.toggle("hidden", !on);
+const tag = (s) => new Date(s * 1000).toLocaleDateString("de-DE");
+const START = { an: "start.bat lan", aus: "start.bat lan-aus" };
+if (!/Windows/.test(navigator.userAgent)) { START.an = "bash start.sh lan"; START.aus = "bash start.sh lan-aus"; }
+
+async function tun(fn, ok) {
+  try { await fn(); say(ok); } catch (e) { say(text(e)); }
+  await zeigen();
+}
+function text(e) {
+  const m = String(e.message || e);
+  try { return JSON.parse(m.slice(m.indexOf("{"))).detail || m; } catch { return m; }
+}
+
+async function zeigen() {
+  const s = await api("/api/heimnetz");
+  show("pc", s.am_pc);
+  show("handy", !s.am_pc);
+  if (!s.am_pc) return;
+  $("pw-stand").textContent = s.passwort_gesetzt
+    ? "Ein Passwort ist gesetzt. Ein neues meldet alle Geräte ab."
+    : "Noch keines gewählt. Ohne Passwort kommt aus dem Heimnetz niemand herein. An diesem Rechner brauchst du es nie.";
+  $("pw-hinweis").textContent = `Mindestens ${s.min_laenge} Zeichen, am besten drei, vier Wörter. Es wird nur verschlüsselt (als Hash) gespeichert; vergessen heißt: hier ein neues setzen.`;
+  const befehl = (b) => `<code>${escapeHtml(b)}</code>`;
+  $("an-stand").innerHTML = s.startdateien_alt
+    ? `Deine Startdateien sind älter als PhotoVault selbst. Der Zugang aus dem Heimnetz geht mit Passwort wie bisher unter der alten Adresse; die Datenbank daneben steht aber noch ungeschützt im Netz. Bitte einmal die neue Fassung herunterladen, darüber entpacken und ${befehl(START.an)} ausführen.`
+    : s.an
+      ? `Eingeschaltet auf Port ${s.port}. Wieder ausschalten: im PhotoVault-Ordner ${befehl(START.aus)} ausführen.`
+      : `Ausgeschaltet: PhotoVault ist nur an diesem Rechner zu erreichen. Einschalten: im PhotoVault-Ordner eine Eingabeaufforderung (Terminal) öffnen und ${befehl(START.an)} ausführen. PhotoVault startet dabei neu.`;
+  show("verbinden", s.an && s.passwort_gesetzt);
+  $("adressen").innerHTML = s.adressen.length
+    ? s.adressen.map((a) => `<figure><div class="qr">${a.qr}</div><figcaption><code>${escapeHtml(a.url)}</code></figcaption></figure>`).join("")
+    : `<p>Die Adresse dieses Rechners ließ sich nicht messen. Sie steht in den Netzwerkeinstellungen (IPv4), dahinter kommt <code>:${escapeHtml(s.port ?? "")}</code>.</p>`;
+  show("geraete-box", s.passwort_gesetzt);
+  $("geraete").innerHTML = s.geraete.length
+    ? s.geraete.map((g) => `<li>${escapeHtml(g.name)}, angemeldet am ${tag(g.seit)}, zuletzt benutzt am ${tag(g.zuletzt)}</li>`).join("")
+    : "<li>Noch keines.</li>";
+}
+
+$("pw-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if ($("pw1").value !== $("pw2").value) { say("Die beiden Eingaben sind verschieden."); return; }
+  const passwort = $("pw1").value;
+  tun(async () => {
+    await api("/api/heimnetz/passwort", { method: "POST", body: JSON.stringify({ passwort }) });
+    $("pw1").value = $("pw2").value = "";
+  }, "Passwort gespeichert.");
+});
+$("alle-ab").addEventListener("click", () => tun(() => api("/api/heimnetz/alle-abmelden", { method: "POST" }), "Alle Geräte sind abgemeldet."));
+$("pw-weg").addEventListener("click", () => tun(() => api("/api/heimnetz/passwort", { method: "DELETE" }), "Gesperrt. Aus dem Heimnetz kommt niemand mehr herein."));
+$("ab").addEventListener("click", async () => {
+  try { await api("/api/heimnetz/abmelden", { method: "POST" }); location.href = "/anmelden"; } catch (e) { say(text(e)); }
+});
+zeigen().catch((e) => say(text(e)));
+</script>
+</body>
+</html>

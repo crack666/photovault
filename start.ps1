@@ -7,6 +7,8 @@ PhotoVault starten -- der Weg fuer neue Nutzer unter Windows.
     start.bat status
     start.bat restart
     start.bat setup      Assistent erzwingen, auch wo eine lokale Installation liegt
+    start.bat lan        auch vom Handy im Heimnetz erreichbar machen, mit Passwort
+    start.bat lan-aus    wieder nur auf diesem Rechner
 
 Was dieses Skript tut, und warum es das tut:
 
@@ -159,7 +161,7 @@ function Get-ChosenHostPaths([string]$File) {
     return $out
 }
 
-function New-OverrideText([string[]]$DriveLetters, $Chosen, [bool]$Gpu = $false, [bool]$ApiGpu = $Gpu) {
+function New-OverrideText([string[]]$DriveLetters, $Chosen, [bool]$Gpu = $false, [bool]$ApiGpu = $Gpu, [string]$LanPort = "") {
     $sb = [System.Text.StringBuilder]::new()
     [void]$sb.AppendLine("# Von start.ps1 erzeugt -- bei jedem Start neu. Nicht von Hand aendern.")
     [void]$sb.AppendLine("# Laufwerke lesend unter /host/<laufwerk>; die gewaehlten Fotoordner aus")
@@ -189,6 +191,14 @@ function New-OverrideText([string[]]$DriveLetters, $Chosen, [bool]$Gpu = $false,
         [void]$sb.AppendLine("              count: all")
         [void]$sb.AppendLine("              capabilities: [gpu]")
     }
+    if ($LanPort) {
+        # Der zweite Eingang, mit Anmeldung (api/heimnetz.py). Nur IPv4: ueber
+        # IPv6 waere der Rechner in vielen Netzen auch von aussen anzusprechen.
+        [void]$sb.AppendLine("    environment:")
+        [void]$sb.AppendLine("      PHOTOVAULT_LAN_PORT: `"$LanPort`"")
+        [void]$sb.AppendLine("    ports:")
+        [void]$sb.AppendLine("      - `"0.0.0.0:$($LanPort):8001`"")
+    }
     [void]$sb.AppendLine("    volumes:")
     foreach ($d in $DriveLetters) {
         [void]$sb.AppendLine("      - type: bind")
@@ -209,7 +219,7 @@ function New-OverrideText([string[]]$DriveLetters, $Chosen, [bool]$Gpu = $false,
 function Write-Override([bool]$Gpu = $false, [bool]$ApiGpu = $Gpu) {
     $drives = Get-FixedDrives
     $chosen = @(Get-ChosenHostPaths $SourcesFile | Where-Object { Test-Path -LiteralPath $_.Host })
-    $text = New-OverrideText $drives $chosen $Gpu $ApiGpu
+    $text = New-OverrideText $drives $chosen $Gpu $ApiGpu $script:LanPort
     # UTF-8 ohne BOM: Ordnernamen mit Umlauten muessen so ankommen, wie sie
     # heissen, und ein BOM am Dateianfang mag nicht jeder YAML-Leser.
     [System.IO.File]::WriteAllText($OverrideFile, $text, [System.Text.UTF8Encoding]::new($false))
@@ -314,7 +324,7 @@ if ($EmitOverride) {
     # `-Drives C,D` kommt von einer fremden Shell als ein String an.
     $letters = if ($Drives) { @($Drives -split ",") } else { Get-FixedDrives }
     $chosen = @(Get-ChosenHostPaths $EmitOverride)
-    $text = New-OverrideText $letters $chosen ([bool]$env:PHOTOVAULT_TEST_GPU)
+    $text = New-OverrideText $letters $chosen ([bool]$env:PHOTOVAULT_TEST_GPU) -LanPort "$env:PHOTOVAULT_TEST_LAN"
     if ($OutFile) { [System.IO.File]::WriteAllText($OutFile, $text, [System.Text.UTF8Encoding]::new($false)) }
     else { Write-Output $text }
     exit 0
@@ -337,7 +347,7 @@ Write-Host ""
 
 if ($Action -eq "stop") { Compose down; exit $LASTEXITCODE }
 if ($Action -eq "status") { Compose ps; exit $LASTEXITCODE }
-if ($Action -notin @("start", "restart")) { Bad "Unbekannt: $Action (start, stop, status, restart, setup)"; exit 2 }
+if ($Action -notin @("start", "restart", "lan", "lan-aus")) { Bad "Unbekannt: $Action (start, stop, status, restart, setup, lan, lan-aus)"; exit 2 }
 
 if (-not (Test-Docker)) { exit 1 }
 
@@ -390,6 +400,31 @@ if ($useGpu) {
 }
 $port = if ($envMap["API_PORT"]) { [int]$envMap["API_PORT"] } else { 8000 }
 $url = "http://localhost:$port"
+# Fuer die Abfragen des Skripts: Docker lauscht nur auf 127.0.0.1, und `localhost`
+# probiert unter Windows erst ::1, was je Anfrage rund zwei Sekunden kostet.
+$poll = "http://127.0.0.1:$port"
+
+# --- Heimnetz: aus, solange es niemand einschaltet --------------------------
+if ($Action -eq "lan") {
+    Set-EnvValue "PHOTOVAULT_LAN" "1"
+    if (-not $envMap["PHOTOVAULT_LAN_PORT"]) { Set-EnvValue "PHOTOVAULT_LAN_PORT" (Get-FreePort 8044) }
+}
+if ($Action -eq "lan-aus") { Set-EnvValue "PHOTOVAULT_LAN" "0" }
+$envMap = Read-EnvFile
+$script:LanPort = ""
+if ($envMap["PHOTOVAULT_LAN"] -eq "1") { $script:LanPort = if ($envMap["PHOTOVAULT_LAN_PORT"]) { $envMap["PHOTOVAULT_LAN_PORT"] } else { "8044" } }
+
+function Write-LanAddress {
+    # Aus dem Container ist die Adresse dieses Rechners nicht zu sehen; die Seite
+    # /heimnetz zeigt, was hier gemessen wird. Nur Netze mit Router: die
+    # virtuellen Adapter von Docker und WSL haben keinen.
+    $ips = @()
+    try {
+        $ips = @(Get-NetIPConfiguration -ErrorAction Stop | Where-Object { $_.IPv4DefaultGateway } |
+            ForEach-Object { $_.IPv4Address.IPAddress })
+    } catch { Warn "Adresse dieses Rechners nicht messbar: $($_.Exception.Message)" }
+    [System.IO.File]::WriteAllText((Join-Path $DataDir "heimnetz-adressen.txt"), ($ips -join "`n"))
+}
 
 function Set-ComposeFiles {
     # Compose fuehrt beliebig viele Dateien zusammen; Trenner unter Windows ist ';'.
@@ -401,6 +436,7 @@ function Set-ComposeFiles {
 
 # --- Laufwerke und gewaehlte Ordner -----------------------------------------
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
+if ($script:LanPort) { Write-LanAddress }
 Set-ComposeFiles
 # Ollama darf die Karte auch mit aelterem Treiber nutzen; die API nur mit CUDA 13.
 $chosen = Write-Override $wantGpu $useGpu
@@ -449,21 +485,22 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 Write-Host -NoNewline "  Warte, bis PhotoVault bereit ist "
-if (-not (Wait-Api $url 900 "Beim ersten Mal laedt PhotoVault rund 1,5 GB Modelle -- das dauert.")) {
+if (-not (Wait-Api $poll 900 "Beim ersten Mal laedt PhotoVault rund 1,5 GB Modelle -- das dauert.")) {
     Bad "PhotoVault antwortet nicht auf $url. Protokoll: docker compose logs api"
     exit 1
 }
 Ok "Laeuft: $url"
-# Docker veroeffentlicht die Ports auf allen Schnittstellen, nicht nur auf
-# localhost -- gewollt, damit das Handy im LAN rankommt (photovault#72).
-# Anmeldung gibt es keine; das soll beim Start dastehen, nicht nur im README.
-$lanPorts = @("API $port", "Qdrant $(if ($envMap['QDRANT_PORT']) { $envMap['QDRANT_PORT'] } else { 6333 })")
-if ($envMap["COMPOSE_PROFILES"] -match 'ollama') { $lanPorts += "Ollama $(if ($envMap['OLLAMA_PORT']) { $envMap['OLLAMA_PORT'] } else { 11434 })" }
-Warn ("Im LAN offen, ohne Anmeldung: " + ($lanPorts -join ", ") + " -- jedes Geraet im Netz sieht das Archiv, Qdrant ist beschreibbar. Mehr: README, 'Von einem anderen Geraet aus'.")
-Start-Process $url | Out-Null
+$page = $url
+if ($script:LanPort) {
+    Ok "Heimnetz: an, Port $($script:LanPort), nur mit Passwort. Adresse und QR-Code fuers Handy: $url/heimnetz"
+    if ($Action -eq "lan") { $page = "$url/heimnetz" }
+} else {
+    Say "Nur an diesem Rechner erreichbar. Auch vom Handy im Heimnetz, mit Passwort: start.bat lan"
+}
+Start-Process $page | Out-Null
 
 # --- Zweite Phase: nach der Ordnerwahl beschreibbar einbinden --------------
-$step = Get-SetupStep $url
+$step = Get-SetupStep $poll
 if ($step -in @("sources-done", "done")) {
     Say "Eingerichtet. Dieses Fenster kann zu."
     exit 0
@@ -474,7 +511,7 @@ Say "und bindet die gewaehlten Ordner dann beschreibbar ein -- bitte offen lasse
 $t0 = Get-Date
 while (((Get-Date) - $t0).TotalMinutes -lt 120) {
     Start-Sleep -Seconds 3
-    $step = Get-SetupStep $url
+    $step = Get-SetupStep $poll
     if ($step -in @("sources-done", "done")) { break }
     if ($step -eq "nas-added") {
         # Eine Freigabe wurde eingetragen: die Volume-Datei des Servers
@@ -484,9 +521,9 @@ while (((Get-Date) - $t0).TotalMinutes -lt 120) {
         Set-ComposeFiles
         Compose up -d
         Write-Host -NoNewline "  Warte, bis PhotoVault wieder da ist "
-        if (-not (Wait-Api $url 300 "")) { Bad "PhotoVault kommt nicht hoch. Protokoll: docker compose logs api"; exit 1 }
+        if (-not (Wait-Api $poll 300 "")) { Bad "PhotoVault kommt nicht hoch. Protokoll: docker compose logs api"; exit 1 }
         $t1 = Get-Date
-        while ((Get-SetupStep $url) -eq "nas-added" -and ((Get-Date) - $t1).TotalMinutes -lt 5) { Start-Sleep -Seconds 2 }
+        while ((Get-SetupStep $poll) -eq "nas-added" -and ((Get-Date) - $t1).TotalMinutes -lt 5) { Start-Sleep -Seconds 2 }
     }
 }
 if ($step -notin @("sources-done", "done")) {
@@ -503,7 +540,7 @@ else {
 }
 Compose up -d
 Write-Host -NoNewline "  Warte, bis PhotoVault wieder da ist "
-if (-not (Wait-Api $url 300 "")) {
+if (-not (Wait-Api $poll 300 "")) {
     Bad "PhotoVault kommt nach dem Neustart nicht hoch. Protokoll: docker compose logs api"
     exit 1
 }

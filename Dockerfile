@@ -102,7 +102,9 @@ COPY . .
 
 # Modellgewichte landen hier; als Volume gemountet ueberleben sie einen Neubau.
 ENV MODEL_DIR=/models
-EXPOSE 8000
+EXPOSE 8000 8001
 HEALTHCHECK --interval=15s --timeout=5s --start-period=120s --retries=20 \
     CMD curl -sf http://127.0.0.1:8000/api/health || exit 1
-CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# 8000 ist der Eingang fuer diesen Rechner, 8001 der fuers Heimnetz mit Anmeldung
+# (api/heimnetz.py). Welcher erreichbar ist, entscheidet docker-compose.
+CMD ["python", "-m", "api.server", "--host", "0.0.0.0", "--port", "8000", "--lan-host", "0.0.0.0", "--lan-port", "8001"]

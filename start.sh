@@ -6,6 +6,8 @@
 #   ./start.sh status
 #   ./start.sh restart
 #   ./start.sh setup      Assistent erzwingen, auch wo eine lokale Installation liegt
+#   ./start.sh lan        auch vom Handy im Heimnetz erreichbar machen, mit Passwort
+#   ./start.sh lan-aus    wieder nur auf diesem Rechner
 #
 # Was das Skript tut, und warum (die Windows-Fassung start.ps1 tut dasselbe):
 #
@@ -131,6 +133,14 @@ emit_override() {
         echo "              count: all"
         echo "              capabilities: [gpu]"
     fi
+    # Der zweite Eingang, mit Anmeldung (api/heimnetz.py). Nur IPv4: ueber IPv6
+    # waere der Rechner in vielen Netzen auch von aussen anzusprechen.
+    if [ -n "${LAN_PORT:-}" ]; then
+        echo "    environment:"
+        echo "      PHOTOVAULT_LAN_PORT: \"$LAN_PORT\""
+        echo "    ports:"
+        echo "      - \"0.0.0.0:$LAN_PORT:8001\""
+    fi
     echo "    volumes:"
     for r in "${roots[@]}"; do
         echo "      - type: bind"
@@ -198,8 +208,8 @@ echo
 case "$ACTION" in
     stop)   compose down; exit $? ;;
     status) compose ps; exit $? ;;
-    start|restart) ;;
-    *) bad "Unbekannt: $ACTION (start, stop, status, restart, setup)"; exit 2 ;;
+    start|restart|lan|lan-aus) ;;
+    *) bad "Unbekannt: $ACTION (start, stop, status, restart, setup, lan, lan-aus)"; exit 2 ;;
 esac
 
 # --- 1. Docker --------------------------------------------------------------
@@ -290,6 +300,25 @@ fi
 port="$(grep '^API_PORT=' "$ENV_FILE" | head -1 | cut -d= -f2)"; port="${port:-8000}"
 url="http://localhost:$port"
 
+# Heimnetz: aus, solange es niemand einschaltet.
+env_value() { grep "^$1=" "$ENV_FILE" | head -1 | cut -d= -f2; }
+case "$ACTION" in
+    lan)     set_env PHOTOVAULT_LAN 1
+             [ -n "$(env_value PHOTOVAULT_LAN_PORT)" ] || set_env PHOTOVAULT_LAN_PORT "$(free_port 8044)" ;;
+    lan-aus) set_env PHOTOVAULT_LAN 0 ;;
+esac
+LAN_PORT=""
+if [ "$(env_value PHOTOVAULT_LAN)" = "1" ]; then LAN_PORT="$(env_value PHOTOVAULT_LAN_PORT)"; LAN_PORT="${LAN_PORT:-8044}"; fi
+
+# Aus dem Container ist die Adresse dieses Rechners nicht zu sehen; die Seite
+# /heimnetz zeigt, was hier gemessen wird.
+lan_addresses() {
+    case "$(uname -s)" in
+        Darwin) for i in en0 en1; do ipconfig getifaddr "$i" 2>/dev/null; done ;;
+        *)      ip -4 route get 192.0.2.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' ;;
+    esac
+}
+
 set_compose_files() {
     local files="docker-compose.yml:docker-compose.override.yml"
     [ -f "$NAS_FILE" ] && files="$files:data/nas-volumes.yml"
@@ -298,6 +327,7 @@ set_compose_files() {
 
 # --- 3. Orte und gewaehlte Ordner --------------------------------------------
 mkdir -p "$DATA_DIR"
+[ -n "$LAN_PORT" ] && lan_addresses > "$DATA_DIR/heimnetz-adressen.txt"
 set_compose_files
 write_override "$gpu" "$api_gpu"
 ok "Lesend eingebunden: $(photo_roots | tr '\n' ' ')"
@@ -360,18 +390,16 @@ printf "  Warte, bis PhotoVault bereit ist "
 wait_api 900 "Beim ersten Mal laedt PhotoVault rund 1,5 GB Modelle -- das dauert." \
     || { bad "PhotoVault antwortet nicht auf $url. Protokoll: docker compose logs api"; exit 1; }
 ok "Laeuft: $url"
-# Docker veroeffentlicht die Ports auf allen Schnittstellen, nicht nur auf
-# localhost -- gewollt, damit das Handy im LAN rankommt (photovault#72).
-# Anmeldung gibt es keine; das soll beim Start dastehen, nicht nur im README.
-qd_port="$(grep '^QDRANT_PORT=' "$ENV_FILE" | head -1 | cut -d= -f2)"
-lan_ports="API $port, Qdrant ${qd_port:-6333}"
-if grep -q '^COMPOSE_PROFILES=.*ollama' "$ENV_FILE"; then
-    ol_port="$(grep '^OLLAMA_PORT=' "$ENV_FILE" | head -1 | cut -d= -f2)"
-    lan_ports="$lan_ports, Ollama ${ol_port:-11434}"
+page="$url"
+if [ -n "$LAN_PORT" ]; then
+    ok "Heimnetz: an, Port $LAN_PORT, nur mit Passwort. Adresse und QR-Code fuers Handy: $url/heimnetz"
+    say "Ohne Browser an diesem Rechner setzt du das Passwort so: docker compose exec api python -m api.zugang"
+    [ "$ACTION" = "lan" ] && page="$url/heimnetz"
+else
+    say "Nur an diesem Rechner erreichbar. Auch vom Handy im Heimnetz, mit Passwort: bash start.sh lan"
 fi
-warn "Im LAN offen, ohne Anmeldung: $lan_ports -- jedes Geraet im Netz sieht das Archiv, Qdrant ist beschreibbar. Mehr: README, 'Von einem anderen Geraet aus'."
-command -v xdg-open >/dev/null && xdg-open "$url" >/dev/null 2>&1
-command -v open >/dev/null && open "$url" >/dev/null 2>&1
+command -v xdg-open >/dev/null && xdg-open "$page" >/dev/null 2>&1
+command -v open >/dev/null && open "$page" >/dev/null 2>&1
 
 # --- 5. Zweite Phase: nach der Ordnerwahl beschreibbar einbinden -----------
 step="$(setup_step)"

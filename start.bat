@@ -8,6 +8,8 @@ REM   start.bat stop       Verbund anhalten (Index und Einstellungen bleiben)
 REM   start.bat status
 REM   start.bat restart
 REM   start.bat setup      Assistent erzwingen, auch wo eine lokale Installation liegt
+REM   start.bat lan        auch vom Handy im Heimnetz erreichbar, mit Passwort
+REM   start.bat lan-aus    wieder nur auf diesem Rechner
 chcp 65001 >nul 2>&1
 title PhotoVault
 cd /d "%~dp0"
