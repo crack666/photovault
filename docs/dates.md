@@ -257,6 +257,24 @@ Das ist Empfangszeit, eingefroren. Nicht die Party. Trotzdem: Explorer,
 andere Programme und der nächste Scan sehen dasselbe Datum, und ein Move
 auf dem NAS ändert es nicht mehr.
 
+## Albumjahr und unmögliche Tage nachziehen
+
+Bis 24.12.2026 schlug das Jahr im Ordnernamen den Tag im Dateinamen (#99), und vor #47 las der
+Parser aus Uhrzeiten Tage wie `4351-00-01`. Neu eingelesene Dateien sind richtig; den Bestand zieht
+`tools/redate_album_year.py` nach (#100). Es ändert nur den Index, nie eine Datei, und lässt `exif`
+und `accepted` in Ruhe:
+
+```bash
+export PHOTOVAULT_TZ=Europe/Berlin                            # Uhrzeit aus der Dateizeit, Tag in Ortszeit
+python -m tools.redate_album_year                             # Trockenlauf, nur Zahlen
+python -m tools.redate_album_year --apply                     # Qdrant-Snapshot, Rückweg-Datei, dann schreiben
+python -m tools.redate_album_year --undo DATEI --apply        # alte Werte zurück
+```
+
+Die Rückweg-Datei liegt in `data/rueckweg/` (nicht versioniert). Was sich seit dem Lauf geändert hat,
+etwa ein von Hand gesetztes Datum, fassen Lauf und Rückweg nicht an. Der Text der Beschreibung bleibt;
+nur Kopfzeile und Suchvektor entstehen neu. Den Snapshot löscht das Werkzeug nicht.
+
 ## Tests, die das festhalten
 
 `tests/test_exif_extractor.py`: Original schlägt 306, auch wenn 306 eine
