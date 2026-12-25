@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable
 
-from ingest.caption_names import ohne_alte_namen
+from ingest.caption_names import STALE, ohne_alte_namen
 from ingest.captioner import unwrap_caption
 
 #: Funktionswörter, die in „Feuerwerk in der Nacht“ nicht mitgesucht werden.
@@ -46,6 +46,26 @@ def tokens(query: str) -> list[str]:
     return out
 
 
+MONATE = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August",
+          "September", "Oktober", "November", "Dezember")
+
+
+def date_words(date: Any) -> str:
+    """„2021-09-04“ -> „2021 September“, damit „September 2021“ etwas findet."""
+    m = re.match(r"(\d{4})(?:-(\d{2}))?", str(date or ""))
+    if not m:
+        return ""
+    monat = int(m.group(2) or 0)
+    return m.group(1) + (f" {MONATE[monat - 1]}" if 1 <= monat <= 12 else "")
+
+
+#: Was `haystack` liest -- fuer den Durchgang ohne Sprachmodell, der den ganzen
+#: Bestand ansieht und deshalb nur diese Felder holt.
+FELDER = ["caption_de", "caption_display", STALE, "folder_name", "location",
+          "event_name", "person_ids", "scene_tags", "annotations", "person_names",
+          "date", "taken_at", "content_sha256"]
+
+
 def haystack(payload: dict[str, Any], aliases: dict[str, list[str]] | None = None) -> str:
     teile: list[str] = [
         unwrap_caption(ohne_alte_namen(payload)),
@@ -53,6 +73,7 @@ def haystack(payload: dict[str, Any], aliases: dict[str, list[str]] | None = Non
         str(payload.get("folder_name") or ""),
         str(payload.get("location") or ""),
         str(payload.get("event_name") or ""),
+        date_words(payload.get("date")),
     ]
     for pid in payload.get("person_ids") or []:
         teile.extend((aliases or {}).get(pid, ()))

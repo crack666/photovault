@@ -265,6 +265,46 @@ def remove_source(req: RemoveRequest) -> dict:
 BROWSE_CAP = 400
 
 
+def _is_dir(p: Path) -> bool:
+    """`is_dir`, das an einer gesperrten Datei nicht wirft.
+
+    Auf jedem Windows liegt `C:\\swapfile.sys`; der Zugriff darauf ist gesperrt,
+    und damit scheiterte die Ordnerliste von ganz `C:` ("Nicht lesbar").
+    """
+    try:
+        return p.is_dir()
+    except OSError:
+        return False
+
+
+#: Wo Windows, macOS und Linux die Bilder eines Benutzers ablegen, relativ zu
+#: seinem Ordner. OneDrive zieht "Bilder" beim Einrichten gern zu sich um.
+BILDERORDNER = ("Pictures", "Bilder", "OneDrive/Pictures", "OneDrive/Bilder")
+
+
+def _hat_inhalt(p: Path) -> bool:
+    """Leere Ordner nicht vorschlagen: Windows legt sie auch fuer Dienstkonten an."""
+    try:
+        return any(not e.name.startswith(".") and e.name.lower() != "desktop.ini" for e in p.iterdir())
+    except OSError:
+        return False
+
+
+def _bilderordner(wurzel: Path) -> list[str]:
+    """Die Bilder-Ordner der Benutzer unter der Startwurzel (`/host`)."""
+    out: list[str] = []
+    for muster in ("*/Users/*", "Users/*", "home/*"):
+        try:
+            nutzer = sorted(wurzel.glob(muster))
+        except OSError:
+            continue
+        for u in nutzer:
+            if u.name.startswith(".") or u.name in ("Public", "Default", "Default User", "All Users", "Shared"):
+                continue
+            out += [str(u / b) for b in BILDERORDNER if _hat_inhalt(u / b)]
+    return out
+
+
 @router.get("/browse")
 def browse(path: str = "") -> dict:
     """Unterordner eines Pfades -- damit man nicht tippen muss, was existiert.
@@ -296,7 +336,7 @@ def browse(path: str = "") -> dict:
         for kind in sorted(p.iterdir(), key=lambda x: x.name.lower()):
             # Kein UTF-8 (alte Linux-Platte): liesse sich nicht als JSON senden,
             # und die ganze Ordnerliste fiele mit einem Fehler aus.
-            if not kind.is_dir() or kind.name.startswith(".") or not _is_utf8(kind.name):
+            if kind.name.startswith(".") or not _is_utf8(kind.name) or not _is_dir(kind):
                 continue
             bilder, unter, angeschnitten = 0, False, False
             try:
@@ -304,7 +344,7 @@ def browse(path: str = "") -> dict:
                     if i >= BROWSE_CAP:
                         angeschnitten = True
                         break
-                    if e.is_dir():
+                    if _is_dir(e):
                         unter = True
                     elif _is_image(e):
                         bilder += 1
@@ -341,6 +381,8 @@ def browse(path: str = "") -> dict:
         "parent": oben,
         "root": root or None,
         "dirs": dirs,
+        # Nur oben: dort steht der Neue vor "c" und "d" und sucht seine Bilder.
+        "suggested": _bilderordner(p) if root and oben is None else [],
         "cap": BROWSE_CAP,
     }
 

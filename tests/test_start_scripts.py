@@ -240,3 +240,98 @@ def test_env_example_ist_die_env_der_startskripte():
         ps_start = re.search(rf"\${var} = Get-FreePort (\d+)", ps_text)
         assert sh_start and ps_start, key
         assert vorlage[key] == sh_start.group(1) == ps_start.group(1), key
+
+
+@pytest.mark.skipif(not _powershell(), reason="Windows PowerShell fehlt")
+def test_ps1_ein_einzelner_ordner_zaehlt_als_ordner():
+    """PowerShell 5.1 packt eine Liste mit einem Eintrag aus, und das Objekt darin
+    hat kein `.Count`: mit genau einem Fotoordner meldete start.bat "keine Ordner",
+    und die Einrichtung wartete vergeblich auf den Neustart."""
+    import re
+
+    text = (ROOT / "start.ps1").read_text(encoding="utf-8")
+    zuweisungen = re.findall(r"^\$chosen = (.*Write-Override.*)$", text, flags=re.M)
+    assert len(zuweisungen) == 2
+    for ausdruck in zuweisungen:
+        code = ("function Write-Override { $c = @([pscustomobject]@{ Host = 'x' }); return $c }; "
+                f"$chosen = {ausdruck}; $chosen.Count")
+        out = subprocess.run([_powershell(), "-NoProfile", "-Command", code],
+                             capture_output=True, text=True, check=True)
+        assert out.stdout.strip() == "1"
+
+
+DOCKER_ATTRAPPE = """#!/usr/bin/env bash
+# Images sind Dateien unter $LAGER: Name -> Kennung.
+datei() { echo "$LAGER/$(printf '%s' "$1" | tr '/:' '__')"; }
+echo "$*" >> "$LAGER/aufrufe"
+case "$*" in
+  "compose config --images api") echo "ghcr.io/crack666/photovault:$(grep '^PHOTOVAULT_IMAGE_TAG=' .env | cut -d= -f2)" ;;
+  "compose pull api") [ -f "$LAGER/registry" ] || exit 1; cp "$LAGER/registry" "$(datei ghcr.io/crack666/photovault:latest)" ;;
+  "compose build api") exit 1 ;;
+  "image inspect"*) f="$(datei "${@: -1}")"; [ -f "$f" ] && cat "$f" ;;
+  "tag "*) cp "$(datei "$2")" "$(datei "$3")" ;;
+  "rmi "*) rm "$(datei "$2")" ;;
+esac
+"""
+
+
+@pytest.mark.skipif(not Path("/proc/self/cwd").exists(), reason="braucht Linux")
+class TestFassungen:
+    """Laden, ohne Internet starten, zurueck und wieder nach vorn -- mit einer
+    Attrappe statt Docker."""
+
+    @pytest.fixture
+    def lauf(self, tmp_path):
+        repo, bin_, lager, home = (tmp_path / n for n in ("repo", "bin", "lager", "home"))
+        for d in (repo, bin_, lager, home):
+            d.mkdir()
+        text = (ROOT / "start.sh").read_text(encoding="utf-8").replace("\r\n", "\n")
+        (repo / "start.sh").write_text(text, encoding="utf-8", newline="\n")
+        stumm = "#!/usr/bin/env bash\nexit 0\n"
+        for name, inhalt in {"docker": DOCKER_ATTRAPPE, "xdg-open": stumm, "open": stumm,
+                             "nvidia-smi": "#!/usr/bin/env bash\nexit 1\n",
+                             "curl": '#!/usr/bin/env bash\necho \'{"setup":{"step":"done"}}\'\n'}.items():
+            (bin_ / name).write_text(inhalt, encoding="utf-8", newline="\n")
+            (bin_ / name).chmod(0o755)
+
+        def start(*args):
+            out = subprocess.run([_bash(), "start.sh", *args], cwd=repo, capture_output=True, text=True,
+                                 env={"PATH": f"{bin_}:/usr/bin:/bin", "HOME": str(home), "USER": "niemand",
+                                      "LAGER": str(lager)})
+            return out.returncode, out.stdout
+
+        start.registry = lambda kennung: (lager / "registry").write_text(kennung)
+        start.offline = lambda: (lager / "registry").unlink()
+        start.tag = lambda: dict(z.split("=", 1) for z in (repo / ".env").read_text().splitlines()
+                                 if "=" in z and z[0] != "#")["PHOTOVAULT_IMAGE_TAG"]
+        start.vorher = lambda: (lager / "ghcr.io_crack666_photovault_vorher").read_text()
+        return start
+
+    def test_ohne_internet_startet_die_vorhandene_fassung(self, lauf):
+        assert lauf()[0] == 1                    # nichts da, nichts erreichbar
+        lauf.registry("eins")
+        assert lauf()[0] == 0
+        lauf.offline()
+        code, text = lauf()
+        assert code == 0 and "vorhandenen Fassung" in text
+
+    def test_zurueck_bleibt_bis_aktuell(self, lauf):
+        lauf.registry("eins")
+        lauf()
+        assert lauf("zurueck")[0] == 1           # noch kein Update gewesen
+        lauf.registry("zwei")
+        assert "zurueck" in lauf()[1]
+        assert lauf.vorher() == "eins"
+        assert lauf("zurueck")[0] == 0 and lauf.tag() == "vorher"
+        assert lauf()[0] == 0 and lauf.tag() == "vorher"      # Doppelklick aktualisiert nicht wieder
+        assert lauf("aktuell")[0] == 0 and lauf.tag() == "latest"
+        assert lauf.vorher() == "eins"
+
+
+def test_start_sh_kommt_mit_bash_3_2_aus():
+    """macOS bringt bash 3.2 mit. Mit `mapfile` brach start.sh dort ab, bevor ein
+    Ordner eingebunden war (nachgestellt 25.12.2026 im Image bash:3.2)."""
+    import re
+
+    code = "\n".join(z.split("#", 1)[0] for z in (ROOT / "start.sh").read_text(encoding="utf-8").splitlines())
+    assert not re.search(r"\b(mapfile|readarray|declare -A|local -A)\b|\$\{\w+(,,|\^\^)", code)

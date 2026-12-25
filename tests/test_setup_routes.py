@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
@@ -298,3 +299,53 @@ class TestOrdnerwaehlerImVerbund:
         with pytest.raises(HTTPException) as err:
             sr.browse(str(tmp_path))
         assert err.value.status_code == 403
+
+    def test_gesperrte_datei_macht_das_laufwerk_nicht_unlesbar(self, laufwerke, monkeypatch, tmp_path):
+        """Auf jedem Windows liegt C:\\swapfile.sys, und schon `is_dir` darauf
+        wirft. Damit liess sich ganz C: nicht oeffnen (gemessen 25.12.2026)."""
+        from api.routes import sources
+        from ingest.scanner import NASScanner
+
+        ordner = tmp_path / "gesperrt"
+        (ordner / "Fotos").mkdir(parents=True)
+        (ordner / "swapfile.sys").write_bytes(b"x")
+        (ordner / "Fotos" / "a.jpg").write_bytes(b"x" * 100)
+        (ordner / "Fotos" / "zu.jpg").write_bytes(b"x" * 100)
+        monkeypatch.setenv("PHOTOVAULT_BROWSE_ROOT", str(ordner))
+        echt = Path.stat
+
+        def stat(self, **kw):
+            if self.name in ("swapfile.sys", "zu.jpg"):
+                raise PermissionError(13, "Permission denied", str(self))
+            return echt(self, **kw)
+
+        monkeypatch.setattr(Path, "stat", stat)
+        assert [d["name"] for d in sources.browse("")["dirs"]] == ["Fotos"]
+        assert NASScanner(str(ordner)).scan() == [str(ordner / "Fotos" / "a.jpg")]
+
+    def test_bilderordner_stehen_oben_als_vorschlag(self, tmp_path, monkeypatch):
+        """Wer vor "Laufwerk C:" steht, kennt den Weg Users/<name>/Pictures nicht."""
+        from api.routes import sources
+
+        for p in ("c/Users/ich/Pictures", "c/Users/ich/OneDrive/Bilder", "c/Users/Public/Pictures", "d/Fotos"):
+            (tmp_path / p / "Urlaub").mkdir(parents=True)
+        (tmp_path / "c/Users/Dienst/Pictures").mkdir(parents=True)          # leer
+        (tmp_path / "c/Users/Dienst/Pictures/desktop.ini").write_text("x")
+        monkeypatch.setenv("PHOTOVAULT_BROWSE_ROOT", str(tmp_path))
+        monkeypatch.setattr(sources, "FILE", str(tmp_path / "sources.txt"))
+        assert sources.browse("")["suggested"] == [
+            str(tmp_path / "c/Users/ich/Pictures"), str(tmp_path / "c/Users/ich/OneDrive/Bilder")]
+        assert sources.browse(str(tmp_path / "c"))["suggested"] == []
+
+    def test_schon_beschreibbare_ordner_brauchen_keinen_neustart(self, tmp_path, monkeypatch):
+        """Sonst wartet die Seite drei Minuten auf ein Startskript, das fertig ist."""
+        from api.routes import sources
+
+        datei = tmp_path / "sources.txt"
+        monkeypatch.setattr(sources, "FILE", str(datei))
+        assert su._sources_writable() is False            # noch keine Datei
+        (tmp_path / "Fotos").mkdir()
+        datei.write_text(f"{tmp_path / 'Fotos'}\n", encoding="utf-8")
+        assert su._sources_writable() is True
+        monkeypatch.setattr(su.os, "access", lambda p, m: False)   # nur lesend eingebunden
+        assert su._sources_writable() is False

@@ -8,7 +8,7 @@
    die Grossansicht -- und nichts aus app.js. */
 
 import { api, cropUrl } from "../core/api.js";
-import { feature, gate } from "../core/capabilities.js";
+import { feature } from "../core/capabilities.js";
 import { $, escapeHtml, num } from "../core/dom.js";
 import { videoBadge } from "../core/format.js";
 import { notify } from "../core/modal.js";
@@ -49,10 +49,13 @@ let peopleLimit = 16;
 let qbTree = { op: "and", children: [] };
 
 export async function loadPersonPicker() {
-  // Das Feld nahm bisher jede Eingabe an und antwortete erst beim Suchen mit
-  // 503. Wer kein Ollama hat, tippt sonst einmal ins Leere und weiss nicht,
-  // warum -- obwohl der Rest der Suche vollstaendig funktioniert.
-  gate("freetext", $("q-text"), $("q-text-gate"));
+  // Ohne Sprachmodell sucht der Server nach den Woertern selbst; das Feld bleibt
+  // offen (bis 25.12.2026 war es gesperrt). Dazu ein Satz, was dann anders ist.
+  feature("freetext").then((f) => {
+    $("q-text-gate").textContent = f.ok ? ""
+      : "Ohne Sprachmodell zählen die Wörter selbst: Namen, Alben, Orte, Monat und Jahr.";
+    $("q-text-gate").classList.toggle("hidden", f.ok);
+  });
   await loadPeopleList();
   await loadScope();
   loadMedia();
@@ -325,11 +328,8 @@ function renderPeopleChips() {
   });
 }
 
-/* Beispiele duerfen nicht an der Sperre vorbeischreiben.
-
-   Zwei der Kacheln setzen Freitext. Ohne Ollama ist das Feld gesperrt, die
-   Kachel schrieb aber direkt hinein -- und die Suche antwortete mit 503. Die
-   Sperre war gut begruendet und griff an genau einer von vier Stellen. */
+/* Zwei der Kacheln leben von Bildbeschreibungen. Ohne Sprachmodell gibt es
+   keine, und sie fuehrten ins Leere -- deshalb fehlen sie dann. */
 async function renderSearchExamples() {
   const host = $("search-examples");
   if (!host) return;

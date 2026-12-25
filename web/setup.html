@@ -38,6 +38,10 @@
         nimmt einen Ordner samt allem darunter; <b>Ausschließen</b> nimmt einen
         Unterordner wieder heraus (Screenshots, Downloads).
       </p>
+      <div class="card" id="suggest" hidden>
+        <h3>Hier liegen Fotos meistens</h3>
+        <div class="tree" id="suggest-list"></div>
+      </div>
       <div class="browse">
         <div>
           <div class="crumbs" id="crumbs"></div>
@@ -96,7 +100,7 @@
       <p>
         PhotoVault liest jetzt alle Fotos einmal: Gesichter, Szenen, Aufnahmedatum.
         Das dauert je nach Menge und Rechner Minuten bis Stunden; beim ersten Mal
-        lädt es vorher rund 1,5 GB Modelle. Ein Abbruch ist unkritisch — der
+        lädt es vorher rund 2 GB Modelle. Ein Abbruch ist unkritisch — der
         nächste Lauf überspringt, was schon im Index ist, und sagt das auch.
       </p>
       <div class="card" id="ingest-card">
@@ -179,10 +183,10 @@
           <p id="ollama-missing-text"></p>
           <p>Noch keins? Installieren: <a href="https://ollama.com/download" target="_blank" rel="noopener">ollama.com/download</a>
              — danach läuft Ollama im Hintergrund, ein Neustart ist nicht nötig; dann
-             oben „Eigenes Ollama auf diesem Rechner" und „Verbinden". Ein eigenes
-             Ollama muss auf allen Adressen lauschen, sonst erreicht PhotoVault es
-             nicht: Umgebungsvariable <code>OLLAMA_HOST=0.0.0.0</code> setzen und
-             Ollama neu starten.</p>
+             oben „Eigenes Ollama auf diesem Rechner" und „Verbinden". Unter Windows und
+             macOS genügt das. Nur unter Linux muss Ollama zusätzlich auf der Adresse
+             lauschen, unter der Docker den Rechner sieht:
+             <code>OLLAMA_HOST=172.17.0.1</code> setzen und Ollama neu starten.</p>
         </div>
         <div id="ollama-ok" hidden>
           <div class="card" id="gpu-card">
@@ -306,6 +310,14 @@ async function api(path, opts = {}) {
 }
 const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body || {}) });
 
+/* `/host/c/Users/ich` heisst fuer den Menschen `C:\\Users\\ich`; auf macOS und
+   Linux faellt nur das `/host` weg. Gesendet wird immer der echte Pfad. */
+function human(path) {
+  const m = /^\/host\/([a-z])(\/.*)?$/.exec(path);
+  if (m) return `${m[1].toUpperCase()}:${(m[2] || "/").replaceAll("/", "\\")}`;
+  return path.replace(/^\/host(?=\/)/, "");
+}
+
 const S = {
   state: null,      // /api/setup/state
   sources: [],      // Eintraege aus /api/sources
@@ -356,7 +368,7 @@ function paintChosen() {
   const rows = S.sources.filter((e) => e.enabled);
   ul.innerHTML = rows.length ? rows.map((e) => `
     <li>
-      <span class="path">${esc(e.path)}</span>
+      <span class="path">${esc(human(e.path))}</span>
       <span class="kind${e.exclude ? " ex" : ""}">${e.exclude ? "ausgeschlossen" : "Quelle"}</span>
       <button type="button" class="x" data-line="${e.line}" title="Entfernen">✕</button>
     </li>`).join("")
@@ -381,12 +393,21 @@ async function browse(path) {
   const root = (d.root || "").replace(/\/+$/, "");
   const rest = root && d.path.startsWith(root) ? d.path.slice(root.length) : d.path;
   const parts = rest.split("/").filter(Boolean);
-  $("crumbs").innerHTML = `<button type="button" data-go="${esc(root || "/")}">${esc(root || "/")}</button>`
+  $("crumbs").innerHTML = `<button type="button" data-go="${esc(root || "/")}">${root === "/host" ? "Alle Laufwerke" : esc(root || "/")}</button>`
     + parts.map((t, i) => `<span>/</span><button type="button" data-go="${esc(root)}/${
-      esc(parts.slice(0, i + 1).join("/"))}">${esc(t)}</button>`).join("");
+      esc(parts.slice(0, i + 1).join("/"))}">${esc(root === "/host" && !i && t.length === 1 ? `${t.toUpperCase()}:` : t)}</button>`).join("");
+  $("suggest").hidden = !(d.suggested || []).length;
+  $("suggest-list").innerHTML = (d.suggested || []).map((p) => `
+    <div class="row"><button type="button" class="name" data-go="${esc(p)}">${esc(human(p))}</button>
+      <button type="button" class="mini" data-add="${esc(p)}">Als Quelle</button></div>`).join("");
+  // Wer in seinen Ordner hineingegangen ist, soll nicht wieder hinausmuessen.
+  if (parts.length > 1 || (parts.length && root !== "/host")) {
+    $("crumbs").insertAdjacentHTML("beforeend",
+      `<button type="button" class="mini" data-add="${esc(d.path)}">Diesen Ordner als Quelle</button>`);
+  }
   box.innerHTML = d.dirs.length ? d.dirs.map((x) => `
     <div class="row${x.listed ? " known" : ""}">
-      <button type="button" class="name" data-go="${esc(x.path)}">${esc(x.name)}</button>
+      <button type="button" class="name" data-go="${esc(x.path)}">${esc(/^\/host\/[a-z]$/.test(x.path) ? `Laufwerk ${x.name.toUpperCase()}:` : x.name)}</button>
       <span class="n">${num(x.images)}${x.truncated ? "+" : ""} Bilder</span>
       ${x.has_subdirs ? '<span class="sub">Unterordner</span>' : ""}
       ${x.listed ? `<span class="tag">${x.listed === "exclude" ? "ausgeschlossen" : "Quelle"}</span>`
@@ -433,7 +454,7 @@ async function preview() {
     S.probe.photos = d.total || 0;
     box.innerHTML = `
       <table>
-        ${(d.per_source || []).map((r) => `<tr><td class="path">${esc(r.path)}</td><td class="n">${num(r.found)}</td></tr>`).join("")}
+        ${(d.per_source || []).map((r) => `<tr><td class="path">${esc(human(r.path))}</td><td class="n">${num(r.found)}</td></tr>`).join("")}
         <tr><th>gesamt</th><th class="n">${num(d.total)}</th></tr>
       </table>
       ${(d.missing || []).length ? `<p class="msg err">Gibt es nicht: ${esc(d.missing.join(", "))}</p>` : ""}`;
@@ -444,11 +465,7 @@ async function preview() {
   }
 }
 
-$("crumbs").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-go]");
-  if (b) browse(b.dataset.go);
-});
-$("tree").addEventListener("click", (e) => {
+for (const id of ["crumbs", "suggest-list", "tree"]) $(id).addEventListener("click", (e) => {
   const go = e.target.closest("[data-go]");
   if (go) return browse(go.dataset.go);
   const add = e.target.closest("[data-add]");
@@ -504,7 +521,11 @@ $("next-1").addEventListener("click", async () => {
     $("next-1").disabled = false;
     return;
   }
-  if (!S.state?.two_phase) { await enterIngest(); return; }
+  // `sources-done` stand schon vorher da: das Startskript ist fertig und beendet,
+  // es kommt kein Neustart mehr. Neue Ordner bindet der naechste Start ein.
+  const skriptWartet = (S.state?.setup?.step || "sources") === "sources";
+  try { await loadState(); } catch {}
+  if (!S.state?.two_phase || S.state?.sources?.writable || !skriptWartet) { await enterIngest(); return; }
   if (await waitForRestart("Einen Moment — die Ordner werden beschreibbar eingebunden.")) await enterIngest();
 });
 $("restart-skip").addEventListener("click", async () => {
@@ -1013,6 +1034,11 @@ async function enterDone() {
   }
   await loadSources();
   paintNas();
+  // Seite neu geladen, waehrend eingelesen wird: dorthin zurueck, nicht zu Schritt 1.
+  try {
+    const d = await api("/api/jobs?kind=ingest&limit=1");
+    if ((d.jobs || []).some((j) => j.status === "running")) await enterIngest();
+  } catch {}
   await browse("");
 })();
 </script>

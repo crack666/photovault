@@ -143,8 +143,8 @@ FEATURES: dict[str, dict] = {
     "freetext": {
         "label": "Freitextsuche",
         "kinds": ("embed",),
-        "lost": "Suche nach Personen, Jahr, Ort, Album und Tags funktioniert weiter — "
-                "nur das Sortieren nach einem getippten Satz nicht.",
+        "lost": "Gesucht wird trotzdem, nach den Wörtern in Namen, Alben, Orten, Tags und "
+                "Datum — nur ohne Rangfolge nach dem Sinn.",
     },
     "captions": {
         "label": "Bildbeschreibungen",

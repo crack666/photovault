@@ -115,7 +115,9 @@ async function zeigen() {
     ? `Deine Startdateien sind älter als PhotoVault selbst. Der Zugang aus dem Heimnetz geht mit Passwort wie bisher unter der alten Adresse; die Datenbank daneben steht aber noch ungeschützt im Netz. Bitte einmal die neue Fassung herunterladen, darüber entpacken und ${befehl(START.an)} ausführen.`
     : s.an
       ? `Eingeschaltet auf Port ${s.port}. Wieder ausschalten: im PhotoVault-Ordner ${befehl(START.aus)} ausführen.`
-      : `Ausgeschaltet: PhotoVault ist nur an diesem Rechner zu erreichen. Einschalten: im PhotoVault-Ordner eine Eingabeaufforderung (Terminal) öffnen und ${befehl(START.an)} ausführen. PhotoVault startet dabei neu.`;
+      : `Ausgeschaltet: PhotoVault ist nur an diesem Rechner zu erreichen. Einschalten: im PhotoVault-Ordner ${START.an === "start.bat lan"
+          ? `${befehl("start-handy.bat")} doppelklicken`
+          : `ein Terminal öffnen und ${befehl(START.an)} ausführen`}. PhotoVault startet dabei neu.`;
   show("verbinden", s.an && s.passwort_gesetzt);
   $("adressen").innerHTML = s.adressen.length
     ? s.adressen.map((a) => `<figure><div class="qr">${a.qr}</div><figcaption><code>${escapeHtml(a.url)}</code></figcaption></figure>`).join("")

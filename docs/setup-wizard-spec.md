@@ -102,8 +102,8 @@ GPU-Reservierung in die Override, sonst rechnet der Prozessor). Die Compose
 setzt nur eine *Vorgabe* (`PHOTOVAULT_OLLAMA_DEFAULT=http://ollama:11434`);
 der Wizard zeigt die Adresse vorbelegt, und wer ein eigenes Ollama hat,
 trägt es ein und verbindet — die Modelle dort erscheinen in den Listen. Ein
-eigenes muss auf allen Adressen lauschen (`OLLAMA_HOST=0.0.0.0`), sonst
-erreicht der Container es nicht; die Seite sagt das. Unter macOS reicht
+eigenes muss nur unter Linux zusätzlich auf der Docker-Brücke lauschen
+(`OLLAMA_HOST=172.17.0.1`); die Seite sagt das. (Bis 25.12.2026 stand hier `0.0.0.0`.) Unter macOS reicht
 Docker Desktop keine GPU durch — dort ist das native Ollama die bessere
 Wahl, das Skript sagt es. Wer es ganz weglassen will: `COMPOSE_PROFILES=`
 in der `.env`.
@@ -378,7 +378,8 @@ ist ein Fehler. Solange das Paket auf GHCR nicht öffentlich ist, sagt
    Fenster sagt „Eingerichtet" und geht zu.
 8. Optional: natives Ollama installieren, im Wizard „Eigenes Ollama auf
    diesem Rechner" → *Messen:* erreicht der Container es ohne
-   `OLLAMA_HOST=0.0.0.0`? (Erwartung: nein; die Seite sagt es.)
+   `OLLAMA_HOST=0.0.0.0`? (Erwartung seit 25.12.2026: ja, ein
+   Testdienst auf `127.0.0.1` war aus dem Container erreichbar.)
 9. **NAS** (beim Freund): Freigabe eintragen (`\\nas\fotos`, Benutzer,
    Passwort) → Konsole meldet „Freigabe einbinden", Neustart, Baum zeigt
    `nas/<name>` mit den Ordnern. Ordner darunter als Quelle, „Weiter" →
