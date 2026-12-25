@@ -136,7 +136,9 @@ nur die beiden oben; die Prompt-Regeln gegen erfundene Namen sind auf
 nachgeprüft werden.
 
 Modelle für Gesichter (insightface) und Szenen (CLIP) lädt PhotoVault beim
-ersten Lauf selbst, rund 2 GB (nachgemessen 25.12.2026, vorher stand hier 1,5). Mit NVIDIA-Karte rechnet ein neues Archiv die
+ersten Lauf selbst, rund 2 GB (nachgemessen 25.12.2026, vorher stand hier 1,5). Assistent und
+Jobs-Seite zeigen dabei geladene und gesamte Größe; ohne Internet endet der Lauf mit einem Satz,
+was fehlt, und „Jetzt einlesen“ versucht es erneut (`ingest/model_download.py`). Mit NVIDIA-Karte rechnet ein neues Archiv die
 Szenen mit SigLIP 2 statt CLIP (seit 25.11.2026); das sind rund 4,5 GB Gewichte.
 
 **Aktualisieren** heißt: `start.bat`/`start.sh` noch einmal starten. Das holt

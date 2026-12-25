@@ -284,7 +284,7 @@ class IngestPipeline:
         self.progress.total = len(files)
         logger.info("Processing %d photos (scanner found %d)", len(files), found)
         self.job.update(
-            total=len(files), skipped=self.progress.skipped, phase="loading models", force=True
+            total=len(files), skipped=self.progress.skipped, phase="Modelle starten", force=True
         )
         if not files:
             self.progress.finished_at = time.time()
@@ -313,6 +313,11 @@ class IngestPipeline:
             writer.client, self.config.collection)
         logger.info("Bildmodell: %s", model_key)
         scene = SceneTagger(self.config.model_dir, self.config.clip_threshold, model=model_key)
+        from ingest.model_download import face_part, fetch_missing, scene_part
+
+        fetch_missing([face_part(self.config.model_dir),
+                       scene_part(self.config.model_dir, scene.spec)], self.job)
+        self.job.update(phase="Modelle starten", force=True)
         from ingest.ollama_client import caption_model
         captioner = None if self.config.skip_caption or not caption_model() else Captioner()
         text_emb = TextEmbedder()
