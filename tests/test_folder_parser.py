@@ -72,6 +72,13 @@ class TestFolderParser:
         assert result["date_hint"] == "2025-05-09"
         assert result["date_hint_source"] == "filename"
 
+    def test_monat_zuerst_mit_uhrzeit(self):
+        """#100: `2025_19_29` (Jahr und Uhrzeit) stand als Tag im Index."""
+        result = self.parser.parse("/photos/Handy/clip_04_16_2025_19_29_04.mp4")
+        assert (result["date_hint"], result["date_hint_source"]) == ("2025-04-16", "filename")
+        # Monat und Tag nicht zu unterscheiden: lieber kein Tag als 2025-11-12 aus der Uhrzeit
+        assert self.parser.parse("/photos/Handy/clip_04_05_2025_11_12_04.mp4")["date_hint"] is None
+
     def test_screenshot_mit_zwei_daten_nimmt_das_vordere(self):
         result = self.parser.parse(
             "/photos/Handy/VID_20250508_124351_00_017_2025-05-08_22-08-49_screenshot.jpg")

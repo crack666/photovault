@@ -19,6 +19,11 @@ RE_WHATSAPP = re.compile(r"(?:IMG|VID)-(\d{4})(\d{2})(\d{2})-WA(\d+)", re.IGNORE
 RE_COMPACT_DATE = re.compile(
     r"(?<!\d)(19\d{2}|20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?!\d)"
 )
+# Monat zuerst, mit Uhrzeit: clip_04_16_2025_19_29_04.mp4. Ohne diese Form las
+# das getrennte Muster aus Jahr und Uhrzeit einen Tag (#100).
+RE_US_STAMP = re.compile(
+    r"(?<!\d)(\d{2})_(\d{2})_(19\d{2}|20\d{2})_\d{2}_\d{2}_\d{2}(?!\d)"
+)
 RE_YEAR_IN_NAME = re.compile(r"\b(19\d{2}|20\d{2})\b")
 KNOWN_LOCATIONS = {"griechenland","greece","italien","italy","spanien","spain","portugal","turkey","thailand","bali","indonesien","deutschland","germany","osterreich","austria","schweiz","switzerland","frankreich","france","niederlande","netherlands","danemark","denmark","norwegen","norway","schweden","sweden","island","iceland","kroatien","croatia","ungarn","hungary","polen","poland","tschechien","czech","kanada","canada","usa","amerika","america","japan","china","suedostasien","southeast asia"}
 
@@ -165,6 +170,13 @@ class FolderParser:
         sm = RE_SEQUENCE.search(filename)
         if sm:
             result["sequence"] = int(sm.group(2))
+        us = RE_US_STAMP.search(filename)
+        if us:
+            # Nur wenn der Tag ueber 12 liegt, ist sicher, was Monat und was Tag ist.
+            month, day, year = us.groups()
+            if int(day) > 12:
+                _prefer_day(result, year, month, day)
+            return result
         # Beide Schreibweisen fragen und die nehmen, die *vorne* im Namen
         # steht: dort steht das Aufnahmedatum, dahinter haengen Kopien,
         # Screenshots und Exporte ihr eigenes an (#47).
