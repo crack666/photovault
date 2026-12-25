@@ -266,6 +266,7 @@ nav { display: flex; gap: 8px; }
 .row { margin-top: 12px; }
 .empty { text-align: center; padding: 64px 16px; color: var(--muted); }
 .people-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; }
+.people-grid > p { grid-column: 1 / -1; margin: 0; }
 .people-section {
   grid-column: 1 / -1;
   margin: 22px 0 0;

@@ -9,9 +9,9 @@
    dann zu. Die Galerie kennt die Auswahl nicht. */
 
 import { api, cropUrl } from "../core/api.js";
-import { $, escapeHtml } from "../core/dom.js";
+import { $, escapeHtml, num } from "../core/dom.js";
 import { askConfirm, askText, notify } from "../core/modal.js";
-import { personFromUrl, rememberPerson } from "../core/nav.js";
+import { personFromUrl, rememberPerson, tabUrl } from "../core/nav.js";
 import { forgetPeopleList, peopleList, setPeopleList } from "../core/people.js";
 import { fillGallery } from "../gallery/index.js";
 
@@ -86,7 +86,7 @@ function paintPeople() {
     return;
   }
   if (!people.length) {
-    box.innerHTML = "<p class='muted'>Noch keine zugeordneten Personen.</p>";
+    paintNobody(box);
     return;
   }
   const fav = people.filter((p) => p.pin === "favorite");
@@ -99,6 +99,23 @@ function paintPeople() {
   appendSection(box, "Favoriten", fav);
   appendSection(box, "Weitere Personen", rest);
   appendSection(box, "Ausgeblendet", muted);
+}
+
+/** Niemand hat einen Namen: sagen, wo es weitergeht (#108). Gruppen unter zehn
+    Bildern kommen in „Wer ist das?“ nicht vor, die stehen nur bei „Unbekannte“. */
+async function paintNobody(box) {
+  const none = "Noch hat niemand einen Namen.";
+  box.innerHTML = `<p class="muted">${none}</p>`;
+  let found;
+  try { found = await api("/api/persons/unlabeled?limit=1"); } catch { return; }
+  if (peopleList().length) return;   // inzwischen ist jemand benannt
+  const { faces_total: total = 0, faces_unlabeled: open = 0 } = found.stats || {};
+  const way = (tab, text) => `<p class="muted">${none} ${num(open)} ${open === 1 ? "Gesicht wartet" : "Gesichter warten"} darauf.</p>
+    <p><a class="mini btn" href="${tabUrl(tab)}">${text}</a></p>`;
+  if (!total) box.innerHTML = `<p class="muted">In den eingelesenen Fotos wurden keine Gesichter gefunden.</p>`;
+  else if (!open) box.innerHTML = `<p class="muted">${none} Alle gefundenen Gesichter sind übersprungen oder ignoriert.</p>`;
+  else if ((found.clusters || []).length) box.innerHTML = way("label", "Wer ist das? Gesichter benennen");
+  else box.innerHTML = way("unknown", "Unbekannte ansehen und benennen");
 }
 
 /* ---- Fotos einer Person, chronologisch ---- */
