@@ -70,6 +70,15 @@ class TestZeitstrahl:
         assert [(a["name"], a["to"], a["cover"]) for a in library.albums()["albums"]] == [
             ("Harz", "2023-07-01", "c"), ("Ostsee", "2022-05-01", "a"), ("Scans", None, "d")]
 
+    @pytest.mark.parametrize("tag", ["4351-00-01", "3920-10-03"])
+    def test_unmoeglicher_tag_ist_kein_datum(self, bestand, tag):
+        """#113: aus der Uhrzeit im Dateinamen gelesen, stand als neuestes ganz oben."""
+        bestand("falsch", "Ostsee", b"1", date=tag, date_source="filename")
+        bestand("alt", "Harz", b"2", date="2022-05-01", date_source="exif")
+        r = library.timeline()
+        assert [(i["id"], i["date_known"]) for i in r["items"]] == [("alt", True), ("falsch", False)]
+        assert [(a["name"], a["to"]) for a in library.albums()["albums"]] == [("Harz", "2022-05-01"), ("Ostsee", None)]
+
     def test_seiten_schliessen_aneinander_an(self, bestand):
         for n in range(5):
             bestand(f"p{n}", inhalt=bytes([n]), date=f"2024-01-0{n + 1}")
