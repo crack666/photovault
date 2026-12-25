@@ -82,6 +82,34 @@ it("beim Hochladen steht der Grund da, nicht die rohe Antwort", () => {
   assert.equal(reason(new Error("Failed to fetch")), "Failed to fetch");
 });
 
+it("die leere Personenseite sagt, wo es weitergeht", async () => {
+  const { loadPeople } = await import("../../web/static/people/index.js");
+  const seite = async (stats, clusters = []) => {
+    antworten = { "/api/persons/unlabeled": { clusters, stats }, "/api/persons": [] };
+    await loadPeople();
+    await warte();
+    return $("people-list").innerHTML;
+  };
+  assert.match(await seite({ faces_total: 0, faces_unlabeled: 0 }), /keine Gesichter gefunden/);
+  assert.match(await seite({ faces_total: 40, faces_unlabeled: 40 }, [{}]), /\?tab=label/);
+  // Nur Kleingruppen: „Wer ist das?“ wäre leer, der Weg führt zu „Unbekannte“.
+  assert.match(await seite({ faces_total: 3, faces_unlabeled: 3 }), /\?tab=unknown/);
+});
+
+it("das Jahresbeispiel ist das jüngste Jahr mit Bildern und fehlt sonst", async () => {
+  const { loadPersonPicker } = await import("../../web/static/search/index.js");
+  const beispiele = async (years) => {
+    antworten = { "/api/library/timeline": { years }, "/api/persons": [] };
+    await loadPersonPicker();
+    await warte();
+    return $("search-examples").innerHTML;
+  };
+  assert.match(await beispiele([{ year: "2019" }, { year: "2012" }]), /Jahr 2019/);
+  const ohne = await beispiele([{ year: "" }]);
+  assert.match(ohne, /Strand/);
+  assert.doesNotMatch(ohne, /Jahr/);
+});
+
 it("ohne Treffer gibt es Wege weiter", async () => {
   antworten = {
     "/api/search/query": { total: 0, results: [], conditions: 0, words: [{ word: "Strand", count: 3 }] },

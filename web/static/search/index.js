@@ -337,7 +337,9 @@ async function renderSearchExamples() {
   const named = peopleList().filter((p) => (p.face_count || 0) >= 8);
   const a = named[0], b = named[1];
   const first = (p) => (p.name || "").split(/\s+/)[0] || p.name;
-  const lastYear = String(new Date().getFullYear() - 1);
+  // Das Vorjahr stand hier fest, auch wenn aus ihm kein Bild da war (#108).
+  let year = "";
+  try { year = (await api("/api/library/timeline?limit=1")).years[0]?.year || ""; } catch { /* Beiwerk */ }
   const items = [];
   if (a && b) {
     items.push({
@@ -381,11 +383,11 @@ async function renderSearchExamples() {
       $("q-text").value = "";
     },
   });
-  items.push({
-    title: `Jahr ${lastYear}`,
+  if (year) items.push({
+    title: `Jahr ${year}`,
     hint: "ein ganzes Jahr",
     run: () => {
-      qbTree = { op: "and", children: [{ field: "year", value: lastYear, label: "" }] };
+      qbTree = { op: "and", children: [{ field: "year", value: year, label: "" }] };
       $("q-text").value = "";
     },
   });
