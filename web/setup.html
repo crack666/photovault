@@ -622,6 +622,7 @@ $("btn-ingest").addEventListener("click", async () => {
   S.clickedAt = Date.now() / 1000;
   try {
     await post("/api/jobs/run", { job: "ingest" });
+    setMsg("ingest-ready", "");
   } catch (e) {
     setMsg("ingest-ready", `Start fehlgeschlagen: ${e.message}`, "err");
     $("btn-ingest").disabled = false;
@@ -648,10 +649,12 @@ async function pollIngest() {
   let d;
   try { d = await api("/api/jobs?kind=ingest&limit=1"); } catch { return; }
   const j = (d.jobs || [])[0];
-  if (!j || (S.clickedAt && (j.started_at || 0) < S.clickedAt - 10)) return;   // der alte Lauf, nicht unserer
-  const pct = j.total ? Math.min(100, 100 * (j.processed || 0) / j.total) : 0;
+  if (!j || (S.clickedAt && (j.started_at || 0) < S.clickedAt - 10) || j.job_id === S.failedJob) return;   // der alte Lauf, nicht unserer
+  const load = j.status === "running" && j.download?.total ? j.download : null;   // erst die Modelle, dann die Fotos
+  const [part, whole] = load ? [load.done, load.total] : [j.processed || 0, j.total];
+  const pct = whole ? Math.min(100, 100 * part / whole) : 0;
   $("ingest-bar").querySelector("i").style.width = `${pct}%`;
-  $("ingest-nums").innerHTML = `
+  $("ingest-nums").innerHTML = load ? `<span>Danach folgen ${num(j.total)} Fotos</span>` : `
     <span><b>${num(j.processed)}</b> / ${num(j.total)} (${pct.toFixed(1)} %)</span>
     <span><b>${(Number(j.rate_per_s) || 0).toFixed(2)}</b> Fotos/s</span>
     <span>Laufzeit ${fmtDur(j.elapsed_s)}</span>
@@ -660,6 +663,17 @@ async function pollIngest() {
     ${j.errors ? `<span><b>${num(j.errors)}</b> Fehler</span>` : ""}`;
   $("ingest-phase").textContent = j.phase || "";
   $("btn-abort").dataset.job = j.job_id;
+  if (j.status === "error") {   // Grund zeigen, und der Knopf fuer den naechsten Versuch bleibt da
+    clearInterval(S.ingestTimer);
+    S.failedJob = j.job_id;
+    $("ingest-run").hidden = true;
+    $("ingest-idle").hidden = false;
+    $("btn-ingest").disabled = false;
+    $("next-2").textContent = "Weiter ohne Einlesen";
+    $("next-2").hidden = false;
+    setMsg("ingest-ready", j.phase || "Der Lauf ist gescheitert.", "err");
+    return;
+  }
   if (j.status !== "running") {
     clearInterval(S.ingestTimer);
     $("ingest-bar").classList.add("done");
