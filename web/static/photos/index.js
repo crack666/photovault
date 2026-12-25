@@ -84,17 +84,18 @@ function tiles(from) {
   let month = from ? monthOf(items[from - 1]) : null;
   return items.slice(from).map((p, k) => {
     const m = monthOf(p);
-    const head = m === month ? "" : `<h2 class="ph-month">${escapeHtml(m ? monthLabel(m) : "Ohne Datum")}</h2>`;
+    const head = m === month ? "" : `<h2 class="ph-month">${escapeHtml(m ? monthLabel(m) : "Datum unbekannt")}</h2>`;
     month = m;
-    const what = [p.kind === "video" ? "Video" : "Foto", p.date ? `vom ${evDate(p.date)}` : "",
+    const what = [p.kind === "video" ? "Video" : "Foto", monthOf(p) ? `vom ${evDate(p.date)}` : "",
                   (p.person_names || []).join(", ")].filter(Boolean).join(", ");
     return `${head}<button type="button" class="ph-tile${picked.has(p.id) ? " on" : ""}" data-i="${from + k}" aria-label="${escapeHtml(what)}">
       <img src="${thumbUrl(p.id, 320)}" alt="" loading="${from + k < 24 ? "eager" : "lazy"}">${videoBadge(p)}</button>`;
   }).join("");
 }
 
+/** Leer auch dann, wenn nur die Dateizeit bekannt ist: die nennt den Tag des Kopierens (#106). */
 function monthOf(p) {
-  return /^\d{4}-\d{2}/.test(p.date || "") ? p.date.slice(0, 7) : "";
+  return p.date_known && /^\d{4}-\d{2}/.test(p.date || "") ? p.date.slice(0, 7) : "";
 }
 
 function paint() {
@@ -106,7 +107,7 @@ function paint() {
   $("ph-zip").classList.toggle("hidden", !view.album || !total);
   $("ph-zip").href = `/api/library/download?album=${encodeURIComponent(view.album)}`;
   $("ph-year").innerHTML = years.map((y) =>
-    `<option value="${y.offset}">${y.year || "Ohne Datum"} (${num(y.count)})</option>`).join("");
+    `<option value="${y.offset}">${y.year || "Datum unbekannt"} (${num(y.count)})</option>`).join("");
   const here = [...years].reverse().find((y) => y.offset <= start);
   if (here) $("ph-year").value = String(here.offset);
   $("ph-year").classList.toggle("hidden", years.length < 2);
@@ -197,7 +198,7 @@ async function loadAlbums() {
     <button type="button" class="ph-album" data-album="${escapeHtml(a.name)}">
       <img src="${thumbUrl(a.cover, 320)}" alt="" loading="lazy">
       <strong>${escapeHtml(a.name)}</strong>
-      <span class="muted">${escapeHtml(a.to ? monthLabel(a.to.slice(0, 7)) : "")} · ${num(a.count)}</span>
+      <span class="muted">${escapeHtml(a.to ? monthLabel(a.to.slice(0, 7)) : "Datum unbekannt")} · ${num(a.count)}</span>
     </button>`).join("");
   $("ph-albums").classList.toggle("hidden", Boolean(view.album) || !albumList.length);
 }

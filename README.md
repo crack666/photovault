@@ -472,7 +472,9 @@ Ansicht aller Fotos gab es nicht. Am Handy steht die Leiste unten: Fotos, Suche,
 Personen und hinter „Mehr“ der Rest.
 
 - **Reiter Fotos:** der ganze Bestand nach Monaten, bitgleiche Dateien einmal.
-  Oben die Alben, das mit dem neuesten Foto vorn. Sammelordner (`Camera`,
+  Oben die Alben, das mit dem neuesten Foto vorn. Kommt ein
+  Datum nur aus der Dateizeit, zählt es dafür nicht: Solche Bilder stehen am Ende unter
+  „Datum unbekannt“ (seit 25.12.2026, vorher im Monat des Kopierens). Sammelordner (`Camera`,
   `WhatsApp Images`) und Sicherungen (`Backup`, `alt`, `Kopie`) zählen nicht als Album.
 - **Herunterladen:** in der Großansicht das Original, im Album alles als ZIP, dazu
   eine Auswahl bis 200 Fotos. „Teilen“ erscheint nur, wo der Browser Dateien

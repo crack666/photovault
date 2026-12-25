@@ -46,8 +46,17 @@ def forget() -> None:
     _cache["rows"] = None
 
 
+def _known_date(row: dict) -> str:
+    """Das Datum, wenn es mehr sagt als "da wurde die Datei kopiert"; sonst "".
+
+    Ohne EXIF und ohne Datum im Namen bleibt nur die Dateizeit. Ein frisch
+    kopiertes altes Archiv stuende damit als "von heute" ganz oben (#106).
+    """
+    return "" if row.get("date_source") == "file_time" else row.get("date") or ""
+
+
 def _rows(fresh: bool = False) -> list[dict]:
-    """Alle sichtbaren Fotos, neueste zuerst. Ohne Datum ans Ende."""
+    """Alle sichtbaren Fotos, neueste zuerst. Ohne belegtes Datum ans Ende."""
     if fresh:
         forget()
     if _cache["rows"] is not None and time.monotonic() - _cache["at"] < _TTL:
@@ -63,7 +72,8 @@ def _rows(fresh: bool = False) -> list[dict]:
         rows.extend({**(p.payload or {}), "id": str(p.id)} for p in batch)
         if offset is None:
             break
-    rows.sort(key=lambda r: (r.get("date") or "", r.get("taken_at") or "", r["id"]), reverse=True)
+    rows.sort(key=lambda r: (_known_date(r), r.get("date") or "", r.get("taken_at") or "", r["id"]),
+              reverse=True)
     _cache.update(at=time.monotonic(), rows=rows)
     return rows
 
@@ -111,6 +121,7 @@ def _item(row: dict) -> dict:
     return {
         "id": row["id"],
         "date": row.get("date"),
+        "date_known": bool(_known_date(row)),
         "kind": row.get("kind") or "photo",
         "duration_s": row.get("duration_s"),
         "folder_name": row.get("folder_name"),
@@ -141,7 +152,7 @@ def timeline(
     rows = _one_per_file(rows)
     years: list[dict] = []
     for i, r in enumerate(rows):
-        year = (r.get("date") or "")[:4]
+        year = _known_date(r)[:4]
         if not years or years[-1]["year"] != year:
             years.append({"year": year, "offset": i, "count": 0})
         years[-1]["count"] += 1
@@ -156,7 +167,7 @@ def albums(limit: int = 60) -> dict:
     """Benannte Alben, das mit dem neuesten Foto zuerst.
 
     Sammelordner wie `Camera` sind kein Album: dort steckt jedes Datum drin,
-    und sie stuenden immer vorn.
+    und sie stuenden immer vorn. Ein Album ganz ohne belegtes Datum steht hinten.
     """
     groups: dict[str, list[dict]] = {}
     for r in _rows():
@@ -166,7 +177,7 @@ def albums(limit: int = 60) -> dict:
     out = []
     for name, members in groups.items():
         rows = _one_per_file(members)
-        days = [r["date"] for r in rows if r.get("date")]
+        days = [day for r in rows if (day := _known_date(r))]
         cover = next((r for r in rows if (r.get("kind") or "photo") == "photo"), rows[0])
         out.append({"name": name, "count": len(rows), "cover": cover["id"],
                     "from": min(days, default=None), "to": max(days, default=None)})

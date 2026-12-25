@@ -54,6 +54,22 @@ class TestZeitstrahl:
         assert [i["id"] for i in r["items"]] == ["neu", "alt", "ohne"]
         assert [(y["year"], y["offset"]) for y in r["years"]] == [("2026", 0), ("2019", 1), ("", 2)]
 
+    def test_dateizeit_ist_kein_datum(self, bestand):
+        """#106: ein frisch kopiertes altes Archiv stand als "von heute" ganz oben."""
+        bestand("kopiert", inhalt=b"1", date="2026-12-25", date_source="file_time")
+        bestand("alt", inhalt=b"2", date="2022-05-01", date_source="exif")
+        r = library.timeline()
+        assert [(i["id"], i["date_known"]) for i in r["items"]] == [("alt", True), ("kopiert", False)]
+        assert [(y["year"], y["count"]) for y in r["years"]] == [("2022", 1), ("", 1)]
+
+    def test_album_datiert_nach_belegten_bildern(self, bestand):
+        bestand("a", "Ostsee", b"1", date="2022-05-01", date_source="exif")
+        bestand("b", "Ostsee", b"2", date="2026-12-25", date_source="file_time")
+        bestand("c", "Harz", b"3", date="2023-07-01", date_source="folder")
+        bestand("d", "Scans", b"4", date="2026-12-25", date_source="file_time")
+        assert [(a["name"], a["to"], a["cover"]) for a in library.albums()["albums"]] == [
+            ("Harz", "2023-07-01", "c"), ("Ostsee", "2022-05-01", "a"), ("Scans", None, "d")]
+
     def test_seiten_schliessen_aneinander_an(self, bestand):
         for n in range(5):
             bestand(f"p{n}", inhalt=bytes([n]), date=f"2024-01-0{n + 1}")
