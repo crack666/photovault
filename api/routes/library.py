@@ -11,7 +11,7 @@ import os
 import re
 import time
 import zipfile
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterator, Literal, Optional
 from urllib.parse import quote
@@ -52,7 +52,16 @@ def _known_date(row: dict) -> str:
     Ohne EXIF und ohne Datum im Namen bleibt nur die Dateizeit. Ein frisch
     kopiertes altes Archiv stuende damit als "von heute" ganz oben (#106).
     """
-    return "" if row.get("date_source") == "file_time" else row.get("date") or ""
+    raw = row.get("date") or ""
+    if not raw or row.get("date_source") == "file_time":
+        return ""
+    # Alte Laeufe lasen aus Uhrzeiten im Namen Tage wie `4351-00-01` (#47). Die
+    # stuenden als neueste ganz oben (#113).
+    try:
+        day = date.fromisoformat(raw[:10])
+    except ValueError:
+        return ""
+    return raw if day <= date.today() + timedelta(days=1) else ""
 
 
 def _rows(fresh: bool = False) -> list[dict]:
