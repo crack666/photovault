@@ -146,7 +146,9 @@ das neue Image. Die Startdateien selbst kommen so nicht mit; dafür das ZIP neu
 herunterladen und über den alten Ordner entpacken (oder `git pull`). `.env`,
 `data/`, Fotos und Index bleiben dabei, wie sie sind. Wechselt dabei die Qdrant-Fassung, kopiert das Startskript den
 Index vorher in das Docker-Volume `photovault_qdrant_sicherung`; gelingt die
-Kopie nicht, bleibt die alte Fassung. Ein Archiv, das noch mit CLIP gerechnet
+Kopie nicht, bleibt die alte Fassung. Passt die Datenbank dann nicht mehr zu
+PhotoVault (Qdrant 1.18 oder älter, seit 26.12.2026), steht das mit der Abhilfe
+oben auf der Seite; PhotoVault läuft so lange weiter. Ein Archiv, das noch mit CLIP gerechnet
 ist, läuft unverändert weiter; mit NVIDIA-Karte bietet die Jobs-Seite
 „Bildsuche auf SigLIP 2 umstellen“ an. Solange der Lauf nicht fertig ist,
 bleibt die Suche bei CLIP.
@@ -868,6 +870,17 @@ Vertrag), aber „der Code sagt dasselbe" reicht nicht. Die Suite läuft in
 73 s (1.611 Tests, WSL, Repo auf `D:`, gemessen 26.12.2026; am 10.12. waren es 32–37 s);
 nicht die Zahl kostet, sondern Tests, die einen Umbau blockieren,
 ohne ein Verhalten zu schützen.
+
+**Tests gegen einen echten Qdrant-Server** (seit 26.12.2026, #117): Sonst rechnen sie
+mit dem Speicher-Modus des Clients, und der merkt nicht, wenn ein Server anders antwortet.
+Vor jeder neuen Client- oder Server-Fassung gegen beide Enden der Spanne laufen lassen. Der
+Server muss leer sein, alles darin wird gelöscht; einen gefüllten rührt der Lauf nicht an.
+
+```bash
+docker run -d --rm --name pv-test -p 127.0.0.1:16333:6333 qdrant/qdrant:v1.21.0
+PHOTOVAULT_TEST_QDRANT=http://127.0.0.1:16333 ~/.venvs/photovault/bin/python -m pytest -q
+docker stop pv-test
+```
 
 ### Starten, ohne etwas zu beantworten
 

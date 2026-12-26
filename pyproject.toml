@@ -16,9 +16,12 @@ dependencies = [
     # Der Tokenizer von SigLIP 2 (#66); bis 25.11.2026 nur im Extra [bench].
     "transformers>=5.22,<6",
     "Pillow>=13.0",
-    # Client und Server duerfen eine Nebenversion auseinanderliegen: 1.19 passt
-    # zu den Servern 1.18 (Bestandsinstallationen), 1.19 (Verbund) und 1.20.
-    "qdrant-client>=1.19,<1.20",
+    # Client und Server duerfen eine Nebenversion auseinanderliegen: 1.20 passt
+    # zu den Servern 1.19 (Verbund), 1.20 und 1.21. Bis 26.12.2026 stand hier
+    # 1.19 fuer die Server 1.18 bis 1.20. Einen Verbund auf 1.18 heben die
+    # Startskripte auf 1.19; bleibt er alt, sagt es api/qdrant_version.py (#117).
+    # Vor dem Anheben: README, "Tests gegen einen echten Qdrant-Server".
+    "qdrant-client>=1.20,<1.21",
     "fastapi>=0.111",
     "uvicorn>=0.30",
     "pydantic>=2.0",

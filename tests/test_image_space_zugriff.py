@@ -46,14 +46,18 @@ def _bestand(anzahl: int = 300, papierkorb=(), verwaist=(), nur_clip=(), nur_sig
         "text": VectorParams(size=4, distance=Distance.COSINE)})
     q.create_collection(SIG.collection, vectors_config={
         SIG.vector: VectorParams(size=4, distance=Distance.COSINE)})
-    q.upsert("photos", [PointStruct(
+    fotos = [PointStruct(
         id=_id(n), vector={} if n in nur_siglip else {"clip": _vec(n)},
         payload={"file_path": f"/f/{n}.jpg",
                  **({"trashed_at": "2026-11-25T00:00:00"} if n in papierkorb else {})},
-    ) for n in range(anzahl)])
-    q.upsert(SIG.collection, [
+    ) for n in range(anzahl)]
+    beistell = [
         PointStruct(id=_id(n), vector={SIG.vector: _vec(n)}, payload={"kind": "photo"})
-        for n in [*range(anzahl), *verwaist] if n not in nur_clip])
+        for n in [*range(anzahl), *verwaist] if n not in nur_clip]
+    # Ein leeres `upsert` lehnt der Server ab, seit Client 1.20 auch der Speicher-Modus.
+    for sammlung, punkte in (("photos", fotos), (SIG.collection, beistell)):
+        if punkte:
+            q.upsert(sammlung, punkte)
     return q
 
 

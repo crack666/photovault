@@ -1,6 +1,7 @@
 import { api, cropUrl } from "./core/api.js";
 import { $, escapeHtml, isTyping } from "./core/dom.js";
 import { watchMedia } from "./core/images.js";
+import { watchDatabase } from "./core/database.js";
 import { faceStatsLine } from "./core/format.js";
 import { notify } from "./core/modal.js";
 import { refreshEventNames, refreshPersonNames } from "./core/names.js";
@@ -478,6 +479,7 @@ bindUnknown();
 bindSearch();
 bindPeople();
 watchMedia();
+watchDatabase();
 
 /* Zuletzt, nicht zwischendrin.
 

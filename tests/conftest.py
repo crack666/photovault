@@ -26,6 +26,44 @@ def _am_rechner(self, app, base_url="http://localhost", **kw):
 TestClient.__init__ = _am_rechner
 
 
+#: Ein leerer Wegwerf-Server statt des Speicher-Modus (#117, README "Tests").
+ECHTER_SERVER = os.environ.get("PHOTOVAULT_TEST_QDRANT", "")
+
+if ECHTER_SERVER:
+    from qdrant_client import QdrantClient
+
+    _qdrant_init = QdrantClient.__init__
+
+    def _leeren(q) -> None:
+        for c in q.get_collections().collections:
+            q.delete_collection(c.name)
+
+    def _am_server(self, location=None, *args, **kw):
+        """Aus `:memory:` wird der Server, jedes Mal leer wie ein neuer Speicher."""
+        if location != ":memory:":
+            return _qdrant_init(self, location, *args, **kw)
+        _qdrant_init(self, url=ECHTER_SERVER, timeout=60)
+        _leeren(self)
+
+    def pytest_sessionstart(session):
+        q = QdrantClient(url=ECHTER_SERVER)
+        belegt = [c.name for c in q.get_collections().collections]
+        if belegt:
+            pytest.exit(f"{ECHTER_SERVER} ist nicht leer ({', '.join(belegt)}). Die Tests "
+                        "loeschen dort alles, deshalb laufen sie nicht.", returncode=2)
+        QdrantClient.__init__ = _am_server
+
+    def pytest_sessionfinish(session):
+        if QdrantClient.__init__ is _am_server:
+            _leeren(QdrantClient(url=ECHTER_SERVER))
+
+
+@pytest.fixture(autouse=True)
+def _kein_qdrant_von_nebenan(monkeypatch):
+    """Die Fassung des Servers auf diesem Rechner geht keinen Test etwas an."""
+    monkeypatch.setattr("api.qdrant_version.server_version", lambda: "")
+
+
 @pytest.fixture(autouse=True)
 def _kein_geerbtes_git(monkeypatch):
     """Git in Tests meint das Wegwerf-Repo, nie das, aus dem pytest startet.

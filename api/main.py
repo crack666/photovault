@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from api import heimnetz
+from api import heimnetz, qdrant_version
 from api.routes import (
     albums,
     atlas,
@@ -40,6 +40,8 @@ WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("PhotoVault API starting...")
+    if (satz := qdrant_version.hint()):
+        logger.warning(satz)
     yield
     logger.info("PhotoVault API shutting down...")
 

@@ -518,6 +518,7 @@ function Save-Qdrant {
         Ok "Gesichert (Docker-Volume photovault_qdrant_sicherung)"
     } else {
         Bad "Sicherung fehlgeschlagen (Platte voll?) -- die Datenbank bleibt auf der alten Fassung."
+        Say "Platz schaffen und noch einmal starten; die neue PhotoVault-Fassung passt womoeglich nicht zur alten Datenbank."
         $env:QDRANT_IMAGE = $have
     }
 }
