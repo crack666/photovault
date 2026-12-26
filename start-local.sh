@@ -193,6 +193,8 @@ pruefe_qdrant() {
         n=$(curl -sf -m 5 "${QDRANT_URL}/collections/photos" \
             | python3 -c 'import sys,json;print(json.load(sys.stdin)["result"]["points_count"])' 2>/dev/null)
         ok "Qdrant: ${QDRANT_URL}${n:+ (${n} Fotos im Index)}"
+        n=$("${VENV}/bin/python" -m api.qdrant_version 2>/dev/null)
+        [ -n "${n}" ] && warn "${n}"
         return 0
     fi
     warn "Qdrant antwortet nicht -- versuche den Container zu starten"

@@ -199,6 +199,7 @@ def snapshot() -> dict:
     }
 
     from api.archive import why_unavailable
+    from api.qdrant_version import hint as qdrant_hint
 
     archiv = why_unavailable()
     features["archive"] = {
@@ -207,6 +208,16 @@ def snapshot() -> dict:
         "why": archiv or "",
         "lost": "" if not archiv else (
             "Vorschaubilder und Originale fehlen — der Index bleibt lesbar."
+        ),
+    }
+
+    datenbank = qdrant_hint()
+    features["database"] = {
+        "label": "Datenbank",
+        "ok": not datenbank,
+        "why": datenbank,
+        "lost": "" if not datenbank else (
+            "Bis dahin läuft PhotoVault weiter, einzelne Funktionen können aber scheitern."
         ),
     }
 

@@ -276,6 +276,7 @@ def test_geerbtes_git_dir_erreicht_keinen_test():
         assert not [n for n in os.environ if n.startswith("GIT_")]
         return
     umgebung = {**os.environ, "PV_INNERER_LAUF": "1", "GIT_DIR": "/gibt/es/nicht"}
+    umgebung.pop("PHOTOVAULT_TEST_QDRANT", None)    # der Server gehoert dem aeusseren Lauf
     lauf = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
          f"{__file__}::test_geerbtes_git_dir_erreicht_keinen_test"],
