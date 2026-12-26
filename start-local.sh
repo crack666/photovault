@@ -135,7 +135,10 @@ laeuft() { curl -sf -m 2 -o /dev/null "http://${API_HOST}:${API_PORT}/"; }
 pids() {
     local p
     for p in $(pgrep -f "uvicorn api.main:app|-m api.server" 2>/dev/null); do
-        [ "$(readlink "/proc/${p}/cwd" 2>/dev/null)" = "$(pwd -P)" ] || continue
+        # Derselbe Ordner, nicht derselbe Text: Haengt WSL /mnt/d neu ein, heisst
+        # der Ordner des laufenden Servers danach `/repos/...`, und `stop` fand
+        # ihn nicht mehr (gemessen 26.12.2026).
+        [ "/proc/${p}/cwd" -ef . ] || continue
         case "$(basename "$(readlink "/proc/${p}/exe" 2>/dev/null)")" in
             python*) echo "${p}" ;;
         esac
