@@ -27,6 +27,8 @@
 #   ./start-local.sh logs       die letzten Zeilen zeigen
 #   ./start-local.sh lan        auch vom Handy im Heimnetz, mit Passwort (startet neu)
 #   ./start-local.sh lan-aus    wieder nur auf diesem Rechner (startet neu)
+#   ./start-local.sh tool redate_album_year --help
+#                               ein Werkzeug aus tools/ in der Umgebung des Servers
 set -u
 
 cd "$(dirname "$0")" || exit 1
@@ -327,7 +329,25 @@ tu_start() {
     return 1
 }
 
+# Ein Werkzeug mit denselben Adressen, Modellnamen und demselben LiteLLM-Zugang
+# wie der Server. Von Hand gestartet fehlt der Zugang, und die Suchvektoren
+# scheiterten daran (#100). Nur Module aus tools/ und ingest/, kein beliebiger
+# Befehl: der Schluessel steht in der Umgebung und soll nicht per `env` im
+# Terminal landen.
+tu_tool() {
+    local name="${1:-}"
+    [ $# -gt 0 ] && shift
+    case "${name}" in ''|*.*|*/*) ;; *) name="tools.${name}" ;; esac
+    if ! [[ "${name}" =~ ^(tools|ingest)(\.[A-Za-z0-9_]+)+$ ]] || [ ! -f "${name//.//}.py" ]; then
+        bad "Kein Werkzeug: ${name:-(kein Name)}. Beispiel: ./start-local.sh tool redate_album_year --help"
+        return 2
+    fi
+    pruefe_venv >&2 || return 1
+    exec "${VENV}/bin/python" -m "${name}" "$@"
+}
+
 case "${1:-start}" in
+    tool)    shift; tu_tool "$@" ;;
     start)   tu_start ;;
     stop)    tu_stop ;;
     restart) tu_stop; tu_start ;;
@@ -335,5 +355,5 @@ case "${1:-start}" in
     lan)     touch "${LAN_FLAG}"; tu_stop; tu_start ;;
     lan-aus) rm -f "${LAN_FLAG}"; tu_stop; tu_start ;;
     logs)    tail -n "${2:-40}" "${LOG}" ;;
-    *)       echo "  Bekannt: start | stop | restart | status | logs | lan | lan-aus"; exit 2 ;;
+    *)       echo "  Bekannt: start | stop | restart | status | logs | lan | lan-aus | tool"; exit 2 ;;
 esac

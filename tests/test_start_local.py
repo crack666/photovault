@@ -86,3 +86,36 @@ def test_stop_meint_keinen_fremden_server(tmp_path):
         for p in (eigener, anderer):
             p.kill()
             p.wait()
+
+
+def _tool(tmp_path: Path, *args: str) -> subprocess.CompletedProcess:
+    d = _repo(tmp_path)
+    (d / "tools").mkdir()
+    (d / "tools/__init__.py").write_text("")
+    (d / "tools/probe.py").write_text(
+        "import os, sys\n"
+        "print(os.environ['LITELLM_MASTER_KEY'] == 'erfunden', os.environ['QDRANT_URL'], sys.argv[1:])\n"
+        "sys.exit(3)\n")
+    stack = tmp_path / "stack.env"
+    stack.write_text('LITELLM_MASTER_KEY="erfunden"\n')
+    venv = tmp_path / "venv/bin"
+    venv.mkdir(parents=True)
+    (venv / "python").symlink_to(sys.executable)
+    env = {**_umgebung(tmp_path, "QDRANT_URL=http://127.0.0.1:7777\n"),
+           "AI_STACK_ENV": str(stack), "VENV": str(tmp_path / "venv")}
+    return subprocess.run(["bash", "start-local.sh", "tool", *args], cwd=d, env=env,
+                          capture_output=True, text=True)
+
+
+def test_werkzeug_bekommt_die_umgebung_des_servers(tmp_path):
+    """Von Hand gestartet fehlte der LiteLLM-Zugang, die Suchvektoren blieben alt (#100)."""
+    r = _tool(tmp_path, "probe", "--datei", "a b.jsonl")
+    assert r.stdout == "True http://127.0.0.1:7777 ['--datei', 'a b.jsonl']\n"
+    assert r.returncode == 3, "der Fehler des Werkzeugs muss ankommen"
+    assert "erfunden" not in r.stdout + r.stderr
+
+
+@pytest.mark.parametrize("name", ["", "env", "gibt_es_nicht", "http.server", "../probe", "tools.probe;env"])
+def test_tool_startet_nur_eigene_werkzeuge(tmp_path, name):
+    r = _tool(tmp_path, name)
+    assert r.returncode == 2 and "erfunden" not in r.stdout + r.stderr
