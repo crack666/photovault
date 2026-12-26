@@ -865,7 +865,7 @@ bricht.** Wer beides nicht nennen kann, schreibt ihn nicht. Gemessen am
 12.09.2026: 1.020 Tests, davon 164 mit einem einzigen `assert` gegen ein
 Literal — dünn ist nicht gleich sinnlos (ein 400 auf eine leere Liste ist ein
 Vertrag), aber „der Code sagt dasselbe" reicht nicht. Die Suite läuft in
-32–37 s (WSL, Repo auf `D:`, gemessen 10.12.2026; vorher stand hier 15–25 s);
+73 s (1.611 Tests, WSL, Repo auf `D:`, gemessen 26.12.2026; am 10.12. waren es 32–37 s);
 nicht die Zahl kostet, sondern Tests, die einen Umbau blockieren,
 ohne ein Verhalten zu schützen.
 
@@ -879,7 +879,12 @@ und tut nichts doppelt.
 ./start-local.sh status     # nur nachsehen
 ./start-local.sh restart    # beenden und neu starten
 ./start-local.sh logs 60    # die letzten Zeilen
+./start-local.sh tool reembed_all --dry-run   # ein Werkzeug aus tools/ in der Umgebung des Servers
 ```
+
+Braucht ein Werkzeug Sprachmodell oder Suchvektoren, dann über `tool`: Von Hand
+gestartet kennt es weder den LiteLLM-Zugang noch die Adressen aus
+`~/.config/photovault/runtime`. Pfade gelten ab dem Projektordner.
 
 Von Windows aus reicht **`start.bat`** (erkennt die venv) oder direkt
 **`start-local.bat`**. Beenden: `stop.bat` bzw. `./start-local.sh stop`.
@@ -889,8 +894,9 @@ Share, Qdrant, LiteLLM. Fehlt der Mount (`nofail` in `/etc/fstab`, nach einem
 WSL-Neustart ohne NAS also weg), holt das Skript ihn mit `sudo -n mount` nach
 — ohne Passwortabfrage, sofern `/etc/sudoers.d/` das erlaubt. Fehlt Qdrant,
 versucht es `docker start qdrant` — der Container gehört zum ai-stack, nicht
-zu PhotoVault. Fehlt LiteLLM, läuft alles außer Bildbeschreibungen und
-Freitextsuche weiter, und das steht dann dabei.
+zu PhotoVault. Fehlt LiteLLM, läuft alles außer Bildbeschreibungen
+weiter, die Suche vergleicht dann nur die Wörter (bis 26.12.2026 stand hier, die
+Freitextsuche falle aus; seit 25.12.2026 stimmt das nicht mehr).
 
 Lokale Pfade (Foto-Mount, UNC des Shares) gehören nach
 `~/.config/photovault/runtime`, Vorlage `runtime.example` — nicht ins

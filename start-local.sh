@@ -27,6 +27,8 @@
 #   ./start-local.sh logs       die letzten Zeilen zeigen
 #   ./start-local.sh lan        auch vom Handy im Heimnetz, mit Passwort (startet neu)
 #   ./start-local.sh lan-aus    wieder nur auf diesem Rechner (startet neu)
+#   ./start-local.sh tool redate_album_year --help
+#                               ein Werkzeug aus tools/ in der Umgebung des Servers
 set -u
 
 cd "$(dirname "$0")" || exit 1
@@ -133,7 +135,10 @@ laeuft() { curl -sf -m 2 -o /dev/null "http://${API_HOST}:${API_PORT}/"; }
 pids() {
     local p
     for p in $(pgrep -f "uvicorn api.main:app|-m api.server" 2>/dev/null); do
-        [ "$(readlink "/proc/${p}/cwd" 2>/dev/null)" = "$(pwd -P)" ] || continue
+        # Derselbe Ordner, nicht derselbe Text: Haengt WSL /mnt/d neu ein, heisst
+        # der Ordner des laufenden Servers danach `/repos/...`, und `stop` fand
+        # ihn nicht mehr (gemessen 26.12.2026).
+        [ "/proc/${p}/cwd" -ef . ] || continue
         case "$(basename "$(readlink "/proc/${p}/exe" 2>/dev/null)")" in
             python*) echo "${p}" ;;
         esac
@@ -327,7 +332,25 @@ tu_start() {
     return 1
 }
 
+# Ein Werkzeug mit denselben Adressen, Modellnamen und demselben LiteLLM-Zugang
+# wie der Server. Von Hand gestartet fehlt der Zugang, und die Suchvektoren
+# scheiterten daran (#100). Nur Module aus tools/ und ingest/, kein beliebiger
+# Befehl: der Schluessel steht in der Umgebung und soll nicht per `env` im
+# Terminal landen.
+tu_tool() {
+    local name="${1:-}"
+    [ $# -gt 0 ] && shift
+    case "${name}" in ''|*.*|*/*) ;; *) name="tools.${name}" ;; esac
+    if ! [[ "${name}" =~ ^(tools|ingest)(\.[A-Za-z0-9_]+)+$ ]] || [ ! -f "${name//.//}.py" ]; then
+        bad "Kein Werkzeug: ${name:-(kein Name)}. Beispiel: ./start-local.sh tool redate_album_year --help"
+        return 2
+    fi
+    pruefe_venv >&2 || return 1
+    exec "${VENV}/bin/python" -m "${name}" "$@"
+}
+
 case "${1:-start}" in
+    tool)    shift; tu_tool "$@" ;;
     start)   tu_start ;;
     stop)    tu_stop ;;
     restart) tu_stop; tu_start ;;
@@ -335,5 +358,5 @@ case "${1:-start}" in
     lan)     touch "${LAN_FLAG}"; tu_stop; tu_start ;;
     lan-aus) rm -f "${LAN_FLAG}"; tu_stop; tu_start ;;
     logs)    tail -n "${2:-40}" "${LOG}" ;;
-    *)       echo "  Bekannt: start | stop | restart | status | logs | lan | lan-aus"; exit 2 ;;
+    *)       echo "  Bekannt: start | stop | restart | status | logs | lan | lan-aus | tool"; exit 2 ;;
 esac

@@ -269,7 +269,11 @@ export PHOTOVAULT_TZ=Europe/Berlin                            # Uhrzeit aus der 
 python -m tools.redate_album_year                             # Trockenlauf, nur Zahlen
 python -m tools.redate_album_year --apply                     # Qdrant-Snapshot, Rückweg-Datei, dann schreiben
 python -m tools.redate_album_year --undo DATEI --apply        # alte Werte zurück
+./start-local.sh tool redate_album_year --vektoren DATEI      # nur die Suchvektoren nachholen
 ```
+
+Mit `start-local.sh` als Starter auch `--apply` über `./start-local.sh tool redate_album_year …`
+aufrufen, sonst fehlt der LiteLLM-Zugang, und die Suchvektoren bleiben alt (so geschehen am 25.12.2026).
 
 Die Rückweg-Datei liegt in `data/rueckweg/` (nicht versioniert). Was sich seit dem Lauf geändert hat,
 etwa ein von Hand gesetztes Datum, fassen Lauf und Rückweg nicht an. Der Text der Beschreibung bleibt;

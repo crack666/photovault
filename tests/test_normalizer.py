@@ -94,3 +94,18 @@ class TestNormalizer:
         self.normalizer.normalize(record)
         assert record.scene_tags == ["strand"]
         assert record.person_ids == []
+
+
+def test_uhrzeit_im_namen_wird_kein_tag():
+    """Der Parser laesst 04/10 offen; der Rueckfall las aus `2025_10_11` (Jahr
+    und Uhrzeit) den 11. Oktober, statt die Dateizeit zu nehmen."""
+    from ingest.folder_parser import FolderParser
+
+    for name in ("clip_04_10_2025_10_11_04.mp4", "VID_182033_10_12.mp4"):
+        rec = PhotoRecord(photo_id="x", file_path=f"/p/Album/{name}",
+                          file_mtime="2025-04-10T10:11:04+00:00")
+        fd = FolderParser().parse(rec.file_path)
+        rec.folder_name, rec.date_hint = fd["folder_name"], fd["date_hint"]
+        rec.date_hint_source = fd["date_hint_source"]
+        Normalizer().normalize(rec)
+        assert (rec.date, rec.date_source) == ("2025-04-10", "file_time"), name
