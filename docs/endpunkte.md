@@ -73,7 +73,7 @@ Reihenfolge: erst die Wege, die etwas auslösen, dann die nur lesenden.
 | POST | `/api/persons/skip` | Überspringt Gesichter in der Warteschlange | Netz, `JSON` |
 | POST | `/api/persons/gallery` | Liest nur: Fotos und Gesichter zu einer Auswahl | Netz, `JSON` |
 | POST | `/api/photos/similar` | Liest nur: ähnliche Fotos zu einer Auswahl | Netz, `JSON` |
-| POST | `/api/search` | Liest nur: Freitextsuche, braucht das Embedding-Modell | Netz, `JSON` |
+| POST | `/api/search` | Liest nur: Freitextsuche; ohne Embedding-Modell vergleicht sie nur die Wörter | Netz, `JSON` |
 | POST | `/api/search/query` | Liest nur: Suche nach Kriterien | Netz, `JSON` |
 | POST | `/api/ingest/start` | Tut nichts mehr, verweist auf `/api/jobs/run` | Netz, `JSON` |
 | GET | `/api/photos/{point_id}/media` | Gibt die Originaldatei heraus | Netz |
