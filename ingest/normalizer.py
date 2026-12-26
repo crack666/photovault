@@ -6,6 +6,7 @@ import re
 from datetime import date, timezone
 from pathlib import Path
 
+from ingest.folder_parser import RE_DATE_IN_NAME, RE_US_STAMP
 from ingest.localtime import local_day, parse_utc
 
 logger = logging.getLogger(__name__)
@@ -41,7 +42,11 @@ class Normalizer:
 
         folder_name = record.folder_name or ""
         file_path = record.file_path or ""
-        full = RE_FULL_DATE.search(file_path.replace("\\", "/").rsplit("/", 1)[-1])
+        name = file_path.replace("\\", "/").rsplit("/", 1)[-1]
+        # Dieselben Schranken wie im Parser. Ohne sie wurde aus der Uhrzeit in
+        # `clip_04_10_2025_10_11_04.mp4` der 11. Oktober: Der Parser laesst den
+        # Tag dort offen, weil 04/10 zweideutig ist, und hier fiel er wieder an.
+        full = None if RE_US_STAMP.search(name) else RE_DATE_IN_NAME.search(name)
         day = _valid_day("-".join(full.groups())) if full else None
         if day:
             record.date = day
