@@ -937,6 +937,9 @@ Läuft die Pipeline in WSL, muss der Share dort gemountet sein, am besten
 nativ per `cifs` statt über den Windows-Durchreicher `drvfs`: `cifs` wartet bei
 einem kurzen NAS-Aussetzer, `drvfs` scheitert
 ([docs/performance.md](docs/performance.md)).
+Scheitert das Lesen, versucht der Lauf es bei Fotos und Videos bis zu viermal; danach
+steht die Datei als Fehler im Job und kommt beim nächsten Lauf wieder dran. (Bis
+27.12.2026 galten Videos dann sofort als unlesbar und blieben ohne Bildvektor.)
 
 ```bash
 # /etc/fstab -- die Zugangsdaten nicht hier, fstab ist fuer alle lesbar

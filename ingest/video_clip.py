@@ -72,6 +72,7 @@ def sample_frames(file_path: str, duration: float | None = None) -> list[tuple[f
     beendete sich mit 0 und leerer Ausgabe. Erst wenn kein einziger
     Frame kommt, ist die Datei wirklich nicht lesbar.
     """
+    from ingest.netfs import is_transient
     from ingest.video import frame_image, probe, sample_offsets
 
     if duration is None:
@@ -82,6 +83,8 @@ def sample_frames(file_path: str, duration: float | None = None) -> list[tuple[f
         try:
             out.append((ss, shrink(frame_image(file_path, ss))))
         except Exception as e:  # ein Offset, nicht das Video
+            if is_transient(e):
+                raise  # Freigabe weg: der Aufrufer versucht das ganze Video erneut
             letzter = e
             logger.debug("kein Frame bei %.2fs in %s: %s", ss, file_path, e)
     if not out and letzter is not None:
