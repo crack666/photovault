@@ -16,7 +16,7 @@ def group(op, *children):
 
 class TestDescribe:
     def test_single_condition(self):
-        assert describe(cond("person", "lennart-behr", "Jonas Meyer")) == "zeigt Jonas Meyer"
+        assert describe(cond("person", "jonas-meyer", "Jonas Meyer")) == "zeigt Jonas Meyer"
 
     def test_and_chain(self):
         q = group("and", cond("person", "a", "Jonas"), cond("person", "b", "Marco"))
@@ -83,12 +83,12 @@ class TestFilter:
 
     def test_ambiguous_person_expands_to_should(self):
         f = to_filter(cond("person", "Sven"),
-                      resolver=lambda v: ["robert-haupt", "robert-neuser"])
+                      resolver=lambda v: ["robert-vogel", "robert-neuser"])
         assert len(f.should) == 2
 
     def test_unique_person_stays_a_single_condition(self):
-        f = to_filter(cond("person", "Jonas"), resolver=lambda v: ["lennart-behr"])
-        assert f.match.value == "lennart-behr"
+        f = to_filter(cond("person", "Jonas"), resolver=lambda v: ["jonas-meyer"])
+        assert f.match.value == "jonas-meyer"
 
     def test_empty_tree_means_no_filter(self):
         assert to_filter(group("and")) is None

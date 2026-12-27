@@ -463,7 +463,7 @@ CLIP und Textvektor laufen weiter. Das ist der schnelle Pfad für große Bestän
 
 ```
 "Jonas & Max, 2015, Griechenland"
-  → person_ids CONTAINS [lennart, max]
+  → person_ids CONTAINS [jonas-meyer, max-vogel]
   → taken_at in 2015
   → location_key = griechenland
   → optional text_vec (grounded) / clip_vec
@@ -508,7 +508,7 @@ Kommen mehrere Wörter nirgends zusammen vor, nennt die Seite, was jedes einzeln
 
 Unter „Genauer suchen“: Personen werden als Gesichts-Bubbles angeklickt, nicht getippt — das Bild zeigt
 sofort, ob die richtige Person gemeint ist. Wer doch tippt, kommt mit dem Vornamen
-aus: `Jonas` löst auf `lennart-behr` auf, mehrdeutige Vornamen (zwei Roberts)
+aus: `Jonas` löst auf `jonas-meyer` auf, mehrdeutige Vornamen (zwei Roberts)
 treffen alle Kandidaten, unbekannte Namen werden gemeldet statt stillschweigend
 ignoriert.
 
@@ -1439,6 +1439,8 @@ angelegter Worktree, in WSL geprüft), endet sie mit Exit 2, statt „Nichts zu
 prüfen.“ zu melden. Der Hook liest den Index, nicht den Arbeitsbaum. Bis
 10.12.2026 übersprang er still Dateien mit Umlaut im Namen, umbenannte und
 zugleich geänderte Dateien und solche mit einem Byte, das kein UTF-8 ist.
+Volle Namen findet die Prüfung seit 27.12.2026 auch als Kennung oder klein
+geschrieben (`erna-quaestel`, `erna_quästel`), vorher nur in der Schreibweise des Index.
 
 ### Issues und Pull Requests zählen mit
 

@@ -109,6 +109,15 @@ class TestTextPruefung:
                         "Gemessen an der groessten Gruppe.\n")
         assert rc == 0
 
+    @pytest.mark.parametrize("text", [
+        '"person_id": "erna-quaestel"', "erna_quästel.jpg", "bei erna quästel zu Hause"])
+    def test_name_als_kennung_sperrt(self, tmp_path, monkeypatch, text):
+        """Beispiele aus dem Index tragen die `person_id`, nicht den Namen."""
+        assert self._lauf(tmp_path, monkeypatch, text + "\n", namen=("Erna Quästel",)) == 1
+
+    def test_vorname_klein_geschrieben_ist_kein_treffer(self, tmp_path, monkeypatch):
+        assert self._lauf(tmp_path, monkeypatch, "ein rosa kleid\n", namen=("Rosa",)) == 0
+
     def test_teil_eines_wortes_ist_kein_treffer(self, tmp_path, monkeypatch):
         """Wortgrenzen: sonst meldet jeder Dateiname mit einer Silbe darin."""
         rc = self._lauf(tmp_path, monkeypatch, "Erfundenes Verfahren.\n")

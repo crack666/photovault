@@ -1,6 +1,6 @@
 """Freitext-Namen auf person_ids abbilden.
 
-In der Suche tippt man „Jonas, Max“ und nicht „lennart-behr, max-friedel“.
+In der Suche tippt man „Jonas, Max“ und nicht „jonas-meyer, max-vogel“.
 Gespeichert ist aber die ID. Diese Auflösung schlägt die Brücke: Teiltreffer
 auf Vor- oder Nachnamen, und bei Mehrdeutigkeit („Sven“ passt auf zwei
 Personen) werden beide berücksichtigt, statt still eine davon zu raten.

@@ -194,9 +194,25 @@ def allowed_parts() -> set[str]:
                 if ln.strip() and not ln.lstrip().startswith("#")}
 
 
+_UMLAUT = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
+
+
+def _kennungen(name: str) -> set[str]:
+    """Der volle Name, wie er in Kennungen und Dateinamen steht: `kim-quastel`.
+
+    Bis 27.12.2026 suchte die Pruefung nur die Schreibweise mit Leerzeichen und
+    grossen Anfangsbuchstaben. Beispiele aus dem Index tragen aber die
+    `person_id`. Ein einzelner Vorname bleibt draussen: klein geschrieben ist er
+    zu oft ein gewoehnliches Wort.
+    """
+    klein = name.lower()
+    return {trenner.join(form.split()) for form in (klein, klein.translate(_UMLAUT))
+            for trenner in "-_. "} if len(name.split()) > 1 else set()
+
+
 def terms_from(names: set[str]) -> list[str]:
-    """Voller Name und seine Bestandteile, laengste zuerst."""
-    terms = set(names)
+    """Voller Name, seine Kennungen und Bestandteile, laengste zuerst."""
+    terms = set(names).union(*(_kennungen(n) for n in names))
     allow = allowed_parts()
     for name in names:
         for part in name.split():

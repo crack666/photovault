@@ -58,25 +58,25 @@ class TestSync:
     def test_names_are_derived_from_faces(self, photo):
         c = _Client(
             {photo: [
-                {"person_id": "lennart-behr", "person_name": "Jonas Meyer", "photo_id": photo},
-                {"person_id": "max-friedel", "person_name": "Piet Fischer", "photo_id": photo},
+                {"person_id": "jonas-meyer", "person_name": "Jonas Meyer", "photo_id": photo},
+                {"person_id": "piet-fischer", "person_name": "Piet Fischer", "photo_id": photo},
             ]},
             {point_id(photo): {"person_ids": [], "person_names": []}},
         )
         changed = sync_photo_persons(c, [photo])
         assert changed == [point_id(photo)]
         w = c.writes[point_id(photo)]
-        assert w["person_ids"] == ["lennart-behr", "max-friedel"]
+        assert w["person_ids"] == ["jonas-meyer", "piet-fischer"]
         assert w["person_names"] == ["Jonas Meyer", "Piet Fischer"]
 
     def test_person_twice_on_one_photo_stays_after_removing_one(self, photo):
         """Zwei Gesichter derselben Person; eines wird gelöst -> Name bleibt."""
         c = _Client(
             {photo: [
-                {"person_id": "lennart-behr", "person_name": "Jonas Meyer", "photo_id": photo},
+                {"person_id": "jonas-meyer", "person_name": "Jonas Meyer", "photo_id": photo},
                 {"photo_id": photo},  # das gelöste Gesicht, jetzt ohne person_id
             ]},
-            {point_id(photo): {"person_ids": ["lennart-behr"], "person_names": ["Jonas Meyer"]}},
+            {point_id(photo): {"person_ids": ["jonas-meyer"], "person_names": ["Jonas Meyer"]}},
         )
         sync_photo_persons(c, [photo])
         assert point_id(photo) not in c.writes  # unverändert, kein Schreibzugriff
@@ -84,7 +84,7 @@ class TestSync:
     def test_last_face_removed_clears_the_name(self, photo):
         c = _Client(
             {photo: [{"photo_id": photo}]},
-            {point_id(photo): {"person_ids": ["lennart-behr"], "person_names": ["Jonas Meyer"]}},
+            {point_id(photo): {"person_ids": ["jonas-meyer"], "person_names": ["Jonas Meyer"]}},
         )
         sync_photo_persons(c, [photo])
         assert c.writes[point_id(photo)] == {"person_ids": [], "person_names": []}
