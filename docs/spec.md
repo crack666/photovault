@@ -34,7 +34,7 @@ NAS → EXIF/Folder/Filezeiten/Sequenz → Face → Face-Match → CLIP → Norm
 |---|---|---|
 | Face | insightface buffalo_l | 512d, BGR-ndarray |
 | Face-Match | Qdrant `face` cosine ≥ 0.4 | `person_suggestions` (kein Auto-`person_ids`) |
-| Scene | CLIP ViT-L/14 | 768d + zero-shot tags |
+| Scene | SigLIP 2 ViT-SO400M-14 (Vorgabe mit NVIDIA-Karte), sonst CLIP ViT-L/14 | 1152d bzw. 768d + zero-shot tags (bis 28.12.2026 stand hier nur CLIP; Umstieg am 25.11.2026, #66) |
 | Caption | Qwen 3.8-27B Vision (`qwen3.8:27b-ctx8k`) | DE JSON; `think: false`, Kontext 8192 |
 | Text Embed | qwen3-embedding:4b-ctx2k | **2560d** über Ordner+Datum+Sequenz+Personen+Caption |
 
@@ -54,7 +54,8 @@ Nicht nur „zwei Männer vor Palmen“. Der Prompt (und der Text-Vektor) enthal
 LLM-Regel: Namen nicht erfinden. Ohne Match: „zwei Personen“.
 
 ### Qdrant Collection: photos
-Named Vectors: face (512d), clip (768d), text (**2560d**)
+Named Vectors: face (512d), clip (768d), text (**2560d**). Der SigLIP-Vektor (1152d) liegt
+mit denselben Punkt-IDs daneben in `photos_siglip2` (`ingest/image_space.py`).
 
 Payload u. a.: `date`, `taken_at`, `location` / `location_key`, `folder_name`,
 `sequence_in_folder`, `file_ctime`, `file_mtime`, `person_ids`, `person_suggestions`,
@@ -97,10 +98,10 @@ location, date_range, description, people, type, notes
 ## Tech-Stack
 | Layer | Tech |
 |---|---|
-| Ingest | Python 3.11, insightface, open_clip, Pillow, qdrant-client, Ollama HTTP |
+| Ingest | Python 3.11, insightface, open_clip, Pillow, qdrant-client, Sprachmodelle per HTTP |
 | GPU | crackdesk (RTX 5090), Chat-Slot `NUM_PARALLEL=1` |
 | Vector Store | Qdrant (:6333) |
-| Caption/Embed | Ollama (:11434) |
+| Caption/Embed | LiteLLM (:4000, Pools `local` und `embedder`); Ollama direkt (:11434) mit `PHOTOVAULT_LLM=ollama` oder nach Wahl im Wizard (`ingest/ollama_client.py`; bis 28.12.2026 stand hier nur Ollama) |
 | API | FastAPI |
 | UI | ES-Module ohne Build-Schritt unter `web/static/`, ausgeliefert von FastAPI (hier stand „Next.js (noch nicht im Repo)“, korrigiert 06.11.2026, #61) |
 | Storage | TrueNAS (Fotos) |
