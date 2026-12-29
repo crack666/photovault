@@ -150,7 +150,8 @@ pids() {
 pruefe_venv() {
     if [ ! -x "${VENV}/bin/python" ]; then
         bad "Keine venv unter ${VENV}"
-        echo "     python3 -m venv ${VENV} && ${VENV}/bin/pip install -e '.[dev]'"
+        echo "     Anlegen: README, Abschnitt 'Ohne Docker entwickeln' (torch und"
+        echo "     onnxruntime-gpu muessen zueinander passen)"
         echo "     (nicht ins Repo legen: /mnt/d ist NTFS ueber 9p und macht"
         echo "      den Modell-Ladevorgang um Minuten langsamer)"
         return 1
