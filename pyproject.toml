@@ -53,6 +53,12 @@ dev = [
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
+# `pip install -e ".[dev,atlas]"` holt nur die Abhaengigkeiten: PhotoVault laeuft aus
+# dem Projektordner. Ohne diese Zeile bricht setuptools ab ("Multiple top-level
+# packages discovered in a flat-layout", gemessen 29.12.2026, #122).
+[tool.setuptools]
+packages = []
+
 [tool.ruff]
 target-version = "py311"
 line-length = 100

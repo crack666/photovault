@@ -830,10 +830,19 @@ Eigene venv (`~/.venvs/photovault`), **nicht** die globale: PhotoVault braucht
 zwingen würde.
 
 ```bash
-python -m venv ~/.venvs/photovault
-~/.venvs/photovault/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
-~/.venvs/photovault/bin/pip install -e ".[dev]" onnxruntime-gpu
+python3 -m venv ~/.venvs/photovault
+~/.venvs/photovault/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+~/.venvs/photovault/bin/pip install -e ".[dev,atlas]"
+~/.venvs/photovault/bin/pip uninstall -y onnxruntime
+~/.venvs/photovault/bin/pip install onnxruntime-gpu
 ```
+
+Das braucht einen NVIDIA-Treiber ab 580, wie das `cuda`-Image. torch und `onnxruntime-gpu`
+müssen dieselbe CUDA-Generation haben: Bei älterem Treiber `cu128` und
+`onnxruntime-gpu==1.22.*`. Das CPU-Paket `onnxruntime` kommt mit insightface und belegt
+denselben Ordner, deshalb wird es vorher entfernt; `pip check` meldet es danach als fehlend,
+das ist in Ordnung. (Bis 29.12.2026 stand hier `cu128` mit `onnxruntime-gpu` ohne Fassung.
+Das zieht eine Fassung für CUDA 13, und `pip install -e` brach ganz ab, #122.)
 
 `insightface` steht in `pyproject.toml` auf der Spanne **`>=1.0.1,<2.2`**: die
 Gesichtsvektoren im Index sind mit 1.0.1 gerechnet, und 2.0 wie 2.1 liefern
@@ -847,8 +856,21 @@ Prüfen, dass die Gesichtserkennung wirklich auf der GPU landet — ohne
 [Voraussetzungen](#voraussetzungen)):
 
 ```bash
-~/.venvs/photovault/bin/python -c "import onnxruntime;print(onnxruntime.get_available_providers())"
+~/.venvs/photovault/bin/python - <<'EOF'
+import os
+from insightface.data import get_image
+from ingest.face_embedder import FaceEmbedder
+
+f = FaceEmbedder(os.path.expanduser("~/.cache/photovault-models"))
+print(f.process("Testbild", bgr=get_image("t1"))["count"], "Gesichter")
+print(f._app.models["detection"].session.get_providers())
+EOF
 ```
+
+Richtig ist „6 Gesichter“ und eine Liste, die mit `CUDAExecutionProvider` beginnt (gemessen
+29.12.2026: torch 2.14.1+cu130, `onnxruntime-gpu` 1.32.0, 27 ms je Bild). Beim ersten Mal lädt das die
+Modelle. `onnxruntime.get_available_providers()` genügt nicht: Das nennt CUDA auch dann, wenn die
+Bibliotheken nicht passen und die CPU rechnet.
 
 ### Tests
 
