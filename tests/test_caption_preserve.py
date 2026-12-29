@@ -57,12 +57,12 @@ class TestPreserveUserData:
         path = "/photos/A/1.jpg"
         client = _FakeClient({
             _point_id(path): {
-                "person_ids": ["stefan-menzel", "lennart-behr"],
+                "person_ids": ["sven-vogel", "jonas-meyer"],
                 "person_names": ["Quirin Falkenstein", "Zelda Quastel"],
             }
         })
         out = self.pipeline._load_preserved(_FakeWriter(client), [path])
-        assert out[_photo_id(path)]["person_ids"] == ["stefan-menzel", "lennart-behr"]
+        assert out[_photo_id(path)]["person_ids"] == ["sven-vogel", "jonas-meyer"]
         assert out[_photo_id(path)]["person_names"] == ["Quirin Falkenstein", "Zelda Quastel"]
 
     def test_annotations_survive(self):

@@ -6,6 +6,7 @@ Ohne ffmpeg gibt es Metadaten aus Pfad und Dateizeit, aber kein Poster.
 """
 from __future__ import annotations
 
+import errno
 import json
 import logging
 import os
@@ -13,6 +14,8 @@ import shutil
 import subprocess
 from io import BytesIO
 from typing import Any
+
+from ingest.netfs import is_transient
 
 logger = logging.getLogger(__name__)
 
@@ -24,12 +27,43 @@ class VideoToolMissing(RuntimeError):
     """ffmpeg/ffprobe nicht im PATH."""
 
 
+#: Netzfehler, die ffmpeg im Klartext nennt. `EIO` fehlt mit Absicht: das meldet
+#: ffmpeg auch bei kaputten Dateien, und die wuerden dann ewig wiederholt.
+_NET_ERRNOS = (errno.EHOSTDOWN, errno.EHOSTUNREACH, errno.ENETDOWN, errno.ENETUNREACH,
+               errno.ENETRESET, errno.ECONNRESET, errno.ECONNABORTED, errno.ETIMEDOUT,
+               errno.ESTALE)
+
+
+def _io_error(file_path: str, stderr: str = "") -> OSError | None:
+    """Liegt es an der Datei selbst (weg, Netz weg) statt an ihrem Inhalt?
+
+    ffmpeg endet in beiden Faellen nur mit einem Exit-Code. Bis 27.12.2026 galt
+    deshalb jeder Fehler als kaputtes Video: `retry_io` lief nie an, ein
+    NAS-Aussetzer liess Videos ohne Bildvektor im Index, die `--resume` fuer
+    erledigt hielt, und fehlende Videos meldete die Oberflaeche als unlesbar.
+    """
+    try:
+        with open(file_path, "rb") as fh:
+            fh.read(1)
+    except OSError as e:
+        return e
+    # Die Freigabe kann schon wieder da sein, wenn wir nachsehen.
+    for code in _NET_ERRNOS:
+        if os.strerror(code) in stderr:
+            return OSError(code, os.strerror(code), file_path)
+    return None
+
+
 def have_ffmpeg() -> bool:
     return bool(shutil.which(FFMPEG) and shutil.which(FFPROBE))
 
 
 def probe(file_path: str) -> dict[str, Any]:
-    """Dauer, Codec, Container-Zeit -- oder leeres Dict, wenn nichts geht."""
+    """Dauer, Codec, Container-Zeit -- oder leeres Dict, wenn nichts geht.
+
+    Ein Aussetzer der Freigabe wirft, sonst stuende das Video fuer immer ohne
+    Dauer im Index.
+    """
     if not shutil.which(FFPROBE):
         raise VideoToolMissing("ffprobe nicht gefunden")
     try:
@@ -45,6 +79,9 @@ def probe(file_path: str) -> dict[str, Any]:
         logger.warning("ffprobe failed for %s: %s", file_path, e)
         return {}
     if raw.returncode != 0:
+        err = _io_error(file_path, raw.stderr or "")
+        if err is not None and is_transient(err):
+            raise err
         logger.warning("ffprobe exit %s for %s: %s", raw.returncode, file_path,
                        (raw.stderr or "")[:200])
         return {}
@@ -124,8 +161,10 @@ def frame_jpeg(file_path: str, ss: float = 0.0) -> bytes:
     except (OSError, subprocess.TimeoutExpired) as e:
         raise RuntimeError(f"ffmpeg frame failed: {e}") from e
     if raw.returncode != 0 or not raw.stdout:
-        err = (raw.stderr or b"").decode("utf-8", "replace")[:200]
-        raise RuntimeError(f"ffmpeg frame exit {raw.returncode}: {err}")
+        err = (raw.stderr or b"").decode("utf-8", "replace")
+        if (cause := _io_error(file_path, err)) is not None:
+            raise cause
+        raise RuntimeError(f"ffmpeg frame exit {raw.returncode}: {err[:200]}")
     return raw.stdout
 
 

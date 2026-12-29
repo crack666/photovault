@@ -1304,6 +1304,7 @@ def _load_video(file_path: str, record: PhotoRecord):
     (`_frames`), damit der CLIP-Schritt den Medoid waehlen kann -- der wird
     dann Vektor *und* Poster. Bis dahin vertritt der erste Frame das Video.
     """
+    from ingest.netfs import is_transient
     from ingest.video import VideoToolMissing, probe
     from ingest.video_clip import sample_frames
 
@@ -1316,6 +1317,8 @@ def _load_video(file_path: str, record: PhotoRecord):
     try:
         frames = sample_frames(file_path, info.get("duration"))
     except Exception as e:
+        if is_transient(e):
+            raise  # wie bei `_load_image`: Aussetzer der Freigabe, kein kaputtes Video
         logger.warning("Video frames failed for %s: %s", file_path, e)
         return None, None, "unreadable"
     if not frames:

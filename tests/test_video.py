@@ -63,3 +63,68 @@ def test_sample_images_carry_their_offset(tmp_path):
     offsets = [ss for ss, _img in frames]
     assert offsets == sorted(offsets)
     assert len(set(offsets)) == 3
+
+
+# --- Datei weg oder Netz weg ist kein kaputtes Video ---------------------------
+
+
+def _ffmpeg_scheitert(monkeypatch, stderr: str) -> list:
+    """Jeder Aufruf von ffmpeg/ffprobe endet mit einem Fehler."""
+    aufrufe = []
+
+    def run(cmd, **kw):
+        aufrufe.append(cmd[0])
+        text = kw.get("text")
+        return subprocess.CompletedProcess(cmd, 1, "" if text else b"",
+                                           stderr if text else stderr.encode())
+
+    monkeypatch.setattr("ingest.video.subprocess.run", run)
+    return aufrufe
+
+
+def test_fehlende_datei_ist_filenotfound(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        poster_image(str(tmp_path / "weg.mp4"))
+
+
+def test_kaputte_datei_bleibt_ein_ffmpeg_fehler(tmp_path):
+    kaputt = tmp_path / "kaputt.mp4"
+    kaputt.write_bytes(b"kein Video")
+    with pytest.raises(RuntimeError, match="ffmpeg frame exit"):
+        frame_image(str(kaputt))
+
+
+def test_aussetzer_der_freigabe_wird_wiederholt(tmp_path, monkeypatch):
+    """Vorher galt das Video als unlesbar und stand ohne Bildvektor im Index."""
+    from ingest import pipeline
+    from ingest.netfs import retry_io
+
+    clip = tmp_path / "a.mp4"
+    clip.write_bytes(b"x")
+    aufrufe = _ffmpeg_scheitert(monkeypatch, f"{clip}: Host is down")
+    rec = pipeline.PhotoRecord(photo_id="x", file_path=str(clip))
+    with pytest.raises(OSError, match="Host is down"):
+        retry_io(lambda: pipeline._load_video(str(clip), rec), attempts=3, sleep=lambda s: None)
+    assert len(aufrufe) == 3
+
+
+def test_ein_offset_ohne_netz_kostet_nicht_still_den_frame(tmp_path, monkeypatch):
+    from ingest.video_clip import sample_frames
+
+    clip = tmp_path / "a.mp4"
+    clip.write_bytes(b"x")
+    _ffmpeg_scheitert(monkeypatch, "Connection reset by peer")
+    with pytest.raises(ConnectionResetError):
+        sample_frames(str(clip), 9.0)
+
+
+@pytest.mark.parametrize("grund, code", [(None, 404), ("nicht gemountet", 503)])
+def test_vorschau_eines_fehlenden_videos(tmp_path, monkeypatch, grund, code):
+    from api.archive import media_http_error
+    from api.thumbs import make_thumb
+
+    monkeypatch.setattr("api.archive.why_unavailable", lambda path=None: grund)
+    pfad = str(tmp_path / "weg.mp4")
+    with pytest.raises(OSError) as e:
+        make_thumb(pfad, size=160)
+    assert media_http_error(e.value, pfad).status_code == code
