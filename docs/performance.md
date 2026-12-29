@@ -61,10 +61,11 @@ der Zustand, den man haben will.
 
 ### `onnxruntime-gpu` muss zur CUDA-Version von torch passen
 
-Die aktuelle Version erwartet CUDA 13, torch liefert 12.8 mit. Der
-CUDA-Provider lädt dann nicht und **fällt still auf die CPU zurück** — die
+`onnxruntime-gpu` von PyPI erwartet in den neueren Fassungen CUDA 13, torch aus dem
+Index `cu128` liefert 12.8 mit. Der CUDA-Provider lädt dann nicht und **fällt still auf die CPU zurück** — die
 Gesichtserkennung kostet 860 statt 30 ms, ohne dass irgendwo ein Fehler
-erscheint. Passend ist `onnxruntime-gpu==1.22`.
+erscheint. Zu `cu128` passt `onnxruntime-gpu==1.22.*`, zu `cu130` die aktuelle Fassung
+(so baut es das `cuda`-Image, siehe `Dockerfile`; bis 28.12.2026 stand hier nur der erste Fall).
 (860 ms galt vor `allowed_modules`, siehe nächster Abschnitt; seitdem kostet der
 Rückfall auf die CPU rund 150 ms, README § Voraussetzungen. Vermerkt 06.11.2026, #61.)
 
