@@ -39,6 +39,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from api.qdrant_util import PHOTOS, client
+from ingest.netfs import retry_io
 
 logger = logging.getLogger(__name__)
 
@@ -79,11 +80,11 @@ def _prepare(tagger, item: tuple) -> tuple:
         if ist_video:
             from ingest.video_clip import sample_frames
 
-            frames = sample_frames(fp)
+            frames = retry_io(lambda: sample_frames(fp), what=fp)
             return item, [tagger.preprocess(img) for _, img in frames], frames, None
         from ingest.pipeline import _load_image
 
-        _raw, rgb, warn = _load_image(fp)
+        _raw, rgb, warn = retry_io(lambda: _load_image(fp), what=fp)
         if rgb is None:
             return item, [], None, f"nicht dekodierbar ({warn})"
         return item, [tagger.preprocess(rgb)], None, None

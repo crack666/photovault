@@ -30,10 +30,12 @@ import logging
 import os
 import sys
 import time
+from functools import partial
 from pathlib import Path
 
 from api.qdrant_util import PHOTOS, client
 from ingest.identity import uid_of
+from ingest.netfs import retry_io
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +111,7 @@ def embed_one(tagger, fp: str, ist_video: bool, frames=None) -> dict | None:
 
         if frames is None:
             try:
-                frames = sample_frames(fp)
+                frames = retry_io(lambda: sample_frames(fp), what=fp)
             except Exception as e:
                 logger.warning("Video-Frames fehlgeschlagen, uebersprungen: %s (%s)", fp, e)
                 return None
@@ -125,7 +127,13 @@ def embed_one(tagger, fp: str, ist_video: bool, frames=None) -> dict | None:
 
     from ingest.pipeline import _load_image
 
-    _raw, rgb, warn = _load_image(fp)
+    # `_load_image` wirft bei einem Aussetzer der Freigabe. Ungefangen beendete
+    # das bis 30.12.2026 den ganzen Lauf statt nur diese eine Datei.
+    try:
+        _raw, rgb, warn = retry_io(lambda: _load_image(fp), what=fp)
+    except OSError as e:
+        logger.warning("nicht lesbar, uebersprungen: %s (%s)", fp, e)
+        return None
     if rgb is None:
         logger.warning("nicht dekodierbar, uebersprungen: %s (%s)", fp, warn)
         return None
@@ -169,7 +177,7 @@ def run(qc, collection: str, aufgaben: list[tuple], model_dir: str,
             if rest and rest[0]:
                 from ingest.video_clip import sample_frames
 
-                vorab[pid] = pool.submit(sample_frames, fp)
+                vorab[pid] = pool.submit(retry_io, partial(sample_frames, fp), fp)
         for pid, fp, *rest in stapel:
             ist_video = bool(rest[0]) if rest else False
             hat_caption = bool(rest[1]) if len(rest) > 1 else False

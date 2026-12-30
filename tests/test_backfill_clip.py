@@ -128,6 +128,27 @@ class TestRun:
         assert got["done"] == 0 and got["skipped"] == 1
         assert c.vectors == {}
 
+    @pytest.mark.parametrize("scheitert, fertig", [(1, 2), (99, 1)])
+    def test_aussetzer_der_freigabe_beendet_nicht_den_lauf(self, monkeypatch, scheitert, fertig):
+        """`_load_image` wirft dabei; bis 30.12.2026 brach das den ganzen Lauf ab."""
+        import errno
+
+        self._patch(monkeypatch, embedding=[0.5])
+        monkeypatch.setattr(backfill_clip.retry_io, "__defaults__", ("", 4, 1.0, lambda s: None))
+        versuche = []
+
+        def laden(pfad):
+            if pfad == "/a.jpg":
+                versuche.append(pfad)
+                if len(versuche) <= scheitert:
+                    raise OSError(errno.EHOSTDOWN, "Host is down")
+            return object(), object(), None
+
+        monkeypatch.setattr("ingest.pipeline._load_image", laden)
+        got = backfill_clip.run(
+            FakeClient([]), "photos", [("a", "/a.jpg"), ("b", "/b.jpg")], "/models", 0.2)
+        assert (got["done"], got["skipped"]) == (fertig, 2 - fertig)
+
     def test_ohne_etiketten_kein_payload_schreiben(self, monkeypatch):
         self._patch(monkeypatch, embedding=[0.5], tags=[])
         c = FakeClient([])
