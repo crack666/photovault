@@ -272,7 +272,7 @@ def project(X: np.ndarray, seed: int = 42, neighbors: int = 20, min_dist: float 
     except ImportError as exc:  # pragma: no cover - Umgebungsfrage
         raise SystemExit(
             "umap-learn fehlt. Installieren mit:\n"
-            "    pip install 'photovault[atlas]'\n"
+            "    pip install -e '.[atlas]'\n"
             "  oder pip install umap-learn scikit-learn"
         ) from exc
 

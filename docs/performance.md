@@ -507,7 +507,10 @@ endgueltig und wird sofort durchgereicht, sonst wartet der Lauf sieben Sekunden
 auf etwas, das es nicht gibt.
 
 Wer das grundsaetzlich loesen will, mountet nativ statt durchzureichen: `cifs`
-ist per Default `hard` und blockiert bis der Server zurueck ist. Vorbehalte und
+mit der Option `hard` blockiert, bis der Server zurueck ist. `hard` muss in der
+fstab-Zeile stehen, Vorgabe ist `soft` (`man mount.cifs`, 7.0, gelesen
+30.12.2026; bis dahin stand hier, `hard` sei die Vorgabe). Videos laufen dabei
+in die Zeitgrenze von ffmpeg und werden danach einmal wiederholt. Vorbehalte und
 fstab-Zeile stehen in der Vault-Notiz `TrueNAS-SMB`.
 
 ### Stille Fehlerbehandlung verdeckt tote Features

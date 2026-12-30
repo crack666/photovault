@@ -110,7 +110,8 @@ class TestTextPruefung:
         assert rc == 0
 
     @pytest.mark.parametrize("text", [
-        '"person_id": "erna-quaestel"', "erna_quästel.jpg", "bei erna quästel zu Hause"])
+        '"person_id": "erna-quaestel"', "erna_quästel.jpg", "bei erna quästel zu Hause",
+        "foto_erna_quaestel_01.jpg", "Quästel_2015.jpg", "Familie Quaestel"])
     def test_name_als_kennung_sperrt(self, tmp_path, monkeypatch, text):
         """Beispiele aus dem Index tragen die `person_id`, nicht den Namen."""
         assert self._lauf(tmp_path, monkeypatch, text + "\n", namen=("Erna Quästel",)) == 1

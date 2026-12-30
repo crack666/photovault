@@ -194,7 +194,11 @@ def allowed_parts() -> set[str]:
                 if ln.strip() and not ln.lstrip().startswith("#")}
 
 
-_UMLAUT = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
+#: Wie `ingest.face_cluster.person_id_from_name` (hier ohne dessen Importe: der
+#: Hook laeuft auch unter einem Python ohne numpy), dazu die Grossbuchstaben.
+_UMLAUT = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss",
+                         "Ä": "Ae", "Ö": "Oe", "Ü": "Ue",
+                         "á": "a", "à": "a", "é": "e", "è": "e"})
 
 
 def _kennungen(name: str) -> set[str]:
@@ -224,7 +228,7 @@ def terms_from(names: set[str]) -> list[str]:
             # wer den Ausdrucksbaum erklaert, nicht.
             if part.lower() in allow:
                 continue
-            terms.add(part)
+            terms.update({part, part.translate(_UMLAUT)})
     # Selbstgepflegte Begriffe bleiben unzerlegt -- sie in Teile zu schneiden
     # erzeugt nur Fehlalarme.
     terms |= extra_terms()
@@ -276,7 +280,9 @@ def _von_platte(path: str) -> bytes:
 def scan(paths: list[str], terms: list[str],
          lesen=_von_platte) -> list[tuple[str, int, str, str]]:
     hits: list[tuple[str, int, str, str]] = []
-    compiled = [(re.compile(r"\b" + re.escape(t) + r"\b"), t) for t in terms]
+    # Wortgrenze, aber `_` trennt: `foto_erna_quaestel_01.jpg` ging bis 30.12.2026
+    # durch, weil `\b` den Unterstrich zum Wort zaehlt.
+    compiled = [(re.compile(r"(?<![^\W_])" + re.escape(t) + r"(?![^\W_])"), t) for t in terms]
     patterns = [(re.compile(p), why) for p, why in PATTERNS]
 
     for path in paths:

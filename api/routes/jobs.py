@@ -208,7 +208,7 @@ RUNNABLE: dict[str, Runnable] = {
         module="tools.atlas_build", kind="atlas",
         flags=("limit",),
         needs_modules=("umap", "sklearn"),
-        hint="pip install 'photovault[atlas]'",
+        hint="pip install -e '.[atlas]'",
         label="Karte neu rechnen",
         step=7,
         needs="Läuft auch ohne Schritt 5 — dann heißen die Kontinente nach "
