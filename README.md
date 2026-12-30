@@ -611,7 +611,7 @@ UI: Tab **Atlas**. Alle Fotos auf einer Fläche, Nähe heißt „sieht sich
 Für 17 370 Fotos dauert das 23 Sekunden.
 
 ```bash
-pip install 'photovault[atlas]'   # umap-learn + scikit-learn, nur hierfür
+pip install -e '.[atlas]'   # im Projektordner; umap-learn + scikit-learn, nur hierfür
 python -m tools.atlas_build
 ```
 
@@ -956,8 +956,8 @@ Nützliche Flags: `--limit N`, `--include TEXT` (nur passende Pfade), `--no-resu
 Ende eine Zeitverteilung pro Pipeline-Stufe aus.
 
 Läuft die Pipeline in WSL, muss der Share dort gemountet sein, am besten
-nativ per `cifs` statt über den Windows-Durchreicher `drvfs`: `cifs` wartet bei
-einem kurzen NAS-Aussetzer, `drvfs` scheitert
+nativ per `cifs` statt über den Windows-Durchreicher `drvfs`: `cifs` wartet mit
+der Option `hard` bei einem kurzen NAS-Aussetzer, `drvfs` scheitert
 ([docs/performance.md](docs/performance.md)).
 Scheitert das Lesen, versucht der Lauf es bei Fotos und Videos bis zu viermal; danach
 steht die Datei als Fehler im Job und kommt beim nächsten Lauf wieder dran. (Bis
@@ -1465,7 +1465,9 @@ prüfen.“ zu melden. Der Hook liest den Index, nicht den Arbeitsbaum. Bis
 10.12.2026 übersprang er still Dateien mit Umlaut im Namen, umbenannte und
 zugleich geänderte Dateien und solche mit einem Byte, das kein UTF-8 ist.
 Volle Namen findet die Prüfung seit 27.12.2026 auch als Kennung oder klein
-geschrieben (`erna-quaestel`, `erna_quästel`), vorher nur in der Schreibweise des Index.
+geschrieben (`erna-quaestel`, `erna_quästel`), vorher nur in der Schreibweise des Index;
+seit 30.12.2026 auch zwischen Unterstrichen (`foto_erna_quaestel_01.jpg`) und Nachnamen
+allein mit ae, oe, ue.
 
 ### Issues und Pull Requests zählen mit
 
