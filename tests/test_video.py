@@ -118,6 +118,68 @@ def test_ein_offset_ohne_netz_kostet_nicht_still_den_frame(tmp_path, monkeypatch
         sample_frames(str(clip), 9.0)
 
 
+@pytest.mark.parametrize("mit_pool", [False, True])
+def test_ton_laenger_als_bild_kostet_nicht_das_video(tmp_path, mit_pool):
+    """Die letzte Stelle liegt hinter dem letzten Bild: Gesichter und Beschreibung fielen aus."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from ingest.face_pass import load_video_frames
+
+    clip = tmp_path / "ton.mp4"
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "testsrc=duration=4:size=160x120:rate=10",
+                    "-f", "lavfi", "-i", "sine=duration=6", str(clip)], check=True)
+    assert probe(str(clip))["duration"] > 5
+    with ThreadPoolExecutor(2) as pool:
+        frames = load_video_frames(str(clip), ffmpeg_pool=pool if mit_pool else None)
+    assert [ss for ss, _ in frames] == pytest.approx([0.6, 3.0], abs=0.05)
+    assert len(sample_jpegs(str(clip))) == 2
+
+
+def _haengt(monkeypatch, wie_oft: int) -> list:
+    """ffmpeg/ffprobe laufen so oft in die Zeitgrenze, danach echt."""
+    echt, aufrufe = subprocess.run, []
+
+    def run(cmd, **kw):
+        aufrufe.append(cmd[0])
+        if len(aufrufe) <= wie_oft:
+            raise subprocess.TimeoutExpired(cmd, kw["timeout"])
+        return echt(cmd, **kw)
+
+    monkeypatch.setattr("ingest.video.subprocess.run", run)
+    return aufrufe
+
+
+def test_wartender_mount_kostet_das_video_nicht(tmp_path, monkeypatch):
+    """`cifs` wartet auf die NAS, statt zu scheitern: ein Abbruch heisst nicht kaputt."""
+    clip = str(_clip(tmp_path / "a.mp4"))
+    _haengt(monkeypatch, 1)
+    assert probe(clip)["duration"]
+    _haengt(monkeypatch, 1)
+    assert frame_image(clip).size[0] > 0
+
+
+def test_zu_langsames_video_wird_nur_einmal_wiederholt(tmp_path, monkeypatch):
+    clip = str(_clip(tmp_path / "a.mp4"))
+    aufrufe = _haengt(monkeypatch, 99)
+    with pytest.raises(RuntimeError, match="ffmpeg frame failed"):
+        frame_image(clip)
+    assert len(aufrufe) == 2
+
+
+def test_abbruch_und_freigabe_weg_ist_ein_aussetzer(tmp_path, monkeypatch):
+    """Muss als Aussetzer beim Aufrufer ankommen, sonst laeuft `retry_io` nie an."""
+    import errno
+
+    clip = str(_clip(tmp_path / "a.mp4"))
+    _haengt(monkeypatch, 99)
+    monkeypatch.setattr("ingest.video._io_error",
+                        lambda *a: OSError(errno.EHOSTDOWN, "Host is down"))
+    for aufruf in (probe, frame_image):
+        with pytest.raises(OSError, match="Host is down"):
+            aufruf(clip)
+
+
 @pytest.mark.parametrize("grund, code", [(None, 404), ("nicht gemountet", 503)])
 def test_vorschau_eines_fehlenden_videos(tmp_path, monkeypatch, grund, code):
     from api.archive import media_http_error

@@ -132,7 +132,7 @@ def load_video_frames(
     Ohne Pool nacheinander, mit Pool die drei Offsets eines Clips gleichzeitig.
     Die GPU sieht davon nichts: sie bekommt fertige Bilder aus der Queue.
     """
-    from ingest.video import frame_image, probe, sample_images, sample_offsets
+    from ingest.video import frame_image, present_frames, probe, sample_images, sample_offsets
 
     if ffmpeg_pool is None:
         return retry_io(lambda: sample_images(file_path, duration), what=file_path)
@@ -147,7 +147,7 @@ def load_video_frames(
         )
         for ss in offsets
     ]
-    return [fut.result() for fut in futs]
+    return present_frames(fut.result for fut in futs)
 
 
 def detect_on_frames(embedder, file_path: str, frames) -> list[dict]:
