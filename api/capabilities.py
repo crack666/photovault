@@ -161,7 +161,7 @@ FEATURES: dict[str, dict] = {
     "atlas_build": {
         "label": "Karte rechnen",
         "modules": ("umap", "sklearn"),
-        "hint": "pip install 'photovault[atlas]'",
+        "hint": "pip install -e '.[atlas]'",
         "lost": "Eine bereits gerechnete Karte bleibt benutzbar; sie veraltet nur.",
     },
 }
