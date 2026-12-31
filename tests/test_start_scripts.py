@@ -345,6 +345,7 @@ def _ps_funktionen(namen: list[str], code: str, tmp_path: Path) -> str:
     liste = ",".join(f"'{n}'" for n in namen)
     datei = tmp_path / "probe.ps1"
     datei.write_text("\ufeff" + f"""
+try {{ [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) }} catch {{ Write-Verbose "ohne Konsole" }}
 $ast = [System.Management.Automation.Language.Parser]::ParseFile('{_to_windows(ROOT / "start.ps1")}', [ref]$null, [ref]$null)
 $fns = $ast.FindAll({{ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in @({liste}) }}, $true)
 foreach ($f in $fns) {{ Invoke-Expression $f.Extent.Text }}
@@ -449,3 +450,81 @@ Repair-Port 'OLLAMA_PORT' 11434 'das mitgelieferte Ollama'
 """, tmp_path)
         assert env.read_text().split() == ["API_PORT=8000", f"OLLAMA_PORT={danach}"]
         assert ("warn" in out) == (danach != "11434")
+
+
+@pytest.mark.skipif(not _powershell(), reason="Windows PowerShell fehlt")
+class TestFremderWindowsPc:
+    def test_ordner_mit_klammern_umlaut_und_leerzeichen(self, tmp_path):
+        """`Set-Location` las "[neu]" als Suchmuster und blieb im falschen Ordner."""
+        repo = tmp_path / "Bilder für Früher & später [neu] (1)"
+        repo.mkdir()
+        shutil.copy(ROOT / "start.ps1", repo / "start.ps1")
+        out = _ps_funktionen([], f"""
+function docker {{ Write-Host "docker $args in $((Get-Location).ProviderPath)" }}
+& '{_to_windows(repo / "start.ps1")}' status
+""", tmp_path)
+        assert f"docker compose ps in {_to_windows(repo)}\n" in out
+
+    def test_umlaute_in_der_env_ueberleben_den_start(self, tmp_path):
+        env = tmp_path / "env"
+        env.write_text("# Für mich\nPHOTOVAULT_UPLOAD_DIR=/host/d/Bilder für später\nAPI_PORT=8000\n", encoding="utf-8")
+        _ps_funktionen(["Read-EnvFile", "Set-EnvValue"], f"""
+$EnvFile = '{_to_windows(env)}'
+Set-EnvValue 'API_PORT' '8001'
+Set-EnvValue 'NEU' (Read-EnvFile)['PHOTOVAULT_UPLOAD_DIR']
+""", tmp_path)
+        assert env.read_bytes()[:3] != b"\xef\xbb\xbf"
+        assert env.read_text(encoding="utf-8").splitlines() == [
+            "# Für mich", "PHOTOVAULT_UPLOAD_DIR=/host/d/Bilder für später", "API_PORT=8001",
+            "NEU=/host/d/Bilder für später"]
+
+    def test_gesperrte_laufwerke_bleiben_draussen(self, tmp_path):
+        out = _ps_funktionen(["Get-FixedDrives"], """
+function Get-CimInstance { [pscustomobject]@{ DeviceID = 'D:'; FileSystem = 'NTFS' }
+  [pscustomobject]@{ DeviceID = 'E:'; FileSystem = $null }; [pscustomobject]@{ DeviceID = 'C:'; FileSystem = 'NTFS' } }
+Write-Host ((Get-FixedDrives) -join ',')
+""", tmp_path)
+        assert out.strip() == "C,D"
+
+    @pytest.mark.parametrize("namen, eigene", [
+        (None, False),                              # WSL nie benutzt: kein Schluessel
+        ([], False),
+        (["docker-desktop"], False),
+        (["docker-desktop", "Ubuntu"], True),
+    ])
+    def test_wsl_wird_nur_gefragt_wenn_es_ein_linux_gibt(self, tmp_path, namen, eigene):
+        """Ohne WSL wartet wsl.exe eine Minute auf eine Taste, die niemand sieht."""
+        punkte = "\n".join(
+            f"$o = [pscustomobject]@{{}}; $o | Add-Member ScriptMethod GetValue {{ '{n}' }}; $o" for n in namen or [])
+        out = _ps_funktionen(["Test-WslDistro"], f"""
+function Test-Path {{ return ${str(namen is not None).lower()} }}
+function Get-ChildItem {{ {punkte} }}
+Write-Host (Test-WslDistro)
+""", tmp_path)
+        assert out.strip() == str(eigene)
+
+
+def test_start_bat_sagt_wenn_die_zip_nicht_entpackt_ist():
+    """Aus der ZIP heraus gestartet, legt der Explorer nur start.bat in den Temp-Ordner."""
+    text = (ROOT / "start.bat").read_text(encoding="ascii")
+    assert text.index('if not exist "%~dp0start.ps1"') < text.index("powershell.exe -NoProfile")
+
+
+@pytest.mark.skipif(not _bash(), reason="bash fehlt")
+@pytest.mark.parametrize("vorher, aussetzer, versuche, bau", [
+    ("", 2, 3, False),       # erstes Mal, zwei Aussetzer: der dritte Versuch klappt
+    ("", 9, 3, True),
+    ("alt", 9, 1, False),    # etwas ist da: nicht warten, damit starten
+])
+def test_erster_download_ueberlebt_einen_aussetzer(tmp_path, vorher, aussetzer, versuche, bau):
+    skript = f"""
+say() {{ :; }}; warn() {{ :; }}; ok() {{ :; }}; bad() {{ :; }}; sleep() {{ :; }}
+api_gpu=0; IMAGE_REPO=x
+docker() {{ [ "$1 $2" = "image inspect" ] && echo "{vorher}"; return 0; }}
+compose() {{ case "$1" in config) echo photovault:latest ;; build) echo bau >> "{tmp_path}/a" ;;
+  pull) echo pull >> "{tmp_path}/a"; [ "$(grep -c pull "{tmp_path}/a")" -gt {aussetzer} ] ;; esac; }}
+eval "$(tr -d '\\r' < start.sh | sed -n '/^update_image() {{/,/^}}/p')"
+update_image
+"""
+    subprocess.run([_bash(), "-c", skript], capture_output=True, text=True, check=True, cwd=str(ROOT))
+    assert (tmp_path / "a").read_text().split() == ["pull"] * versuche + ["bau"] * bau

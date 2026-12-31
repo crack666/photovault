@@ -42,7 +42,8 @@ param(
 
 $ErrorActionPreference = "Continue"
 $Repo = Split-Path -Parent $MyInvocation.MyCommand.Path
-Set-Location $Repo
+# -LiteralPath: "photovault [neu]" waere sonst ein Suchmuster.
+Set-Location -LiteralPath $Repo
 
 $EnvFile = Join-Path $Repo ".env"
 $DataDir = Join-Path $Repo "data"
@@ -64,7 +65,7 @@ function Bad($m) { Write-Host "  x $m" }
 function Read-EnvFile {
     $map = [ordered]@{}
     if (-not (Test-Path -LiteralPath $EnvFile)) { return $map }
-    foreach ($line in Get-Content -LiteralPath $EnvFile) {
+    foreach ($line in Get-Content -LiteralPath $EnvFile -Encoding UTF8) {
         $t = $line.Trim()
         if (-not $t -or $t.StartsWith("#")) { continue }
         $eq = $t.IndexOf("=")
@@ -77,13 +78,15 @@ function Read-EnvFile {
 function Set-EnvValue([string]$Key, [string]$Value) {
     # Eine Zeile ersetzen oder anhaengen -- Kommentare und andere Zeilen bleiben.
     $lines = @()
-    if (Test-Path -LiteralPath $EnvFile) { $lines = @(Get-Content -LiteralPath $EnvFile) }
+    if (Test-Path -LiteralPath $EnvFile) { $lines = @(Get-Content -LiteralPath $EnvFile -Encoding UTF8) }
     $done = $false
     $out = foreach ($line in $lines) {
         if ($line -match "^\s*$([regex]::Escape($Key))\s*=") { $done = $true; "$Key=$Value" } else { $line }
     }
     if (-not $done) { $out = @($out) + "$Key=$Value" }
-    Set-Content -LiteralPath $EnvFile -Value $out -Encoding ascii
+    # UTF-8 ohne BOM, wie Compose es liest. Mit `ascii` (bis 31.12.2026) wurde aus
+    # einem Umlaut in PHOTOVAULT_UPLOAD_DIR bei jedem Start ein "?".
+    [System.IO.File]::WriteAllLines($EnvFile, [string[]]@($out), [System.Text.UTF8Encoding]::new($false))
 }
 
 function Test-PortFree([int]$Port) {
@@ -158,7 +161,10 @@ function Get-FixedDrives {
     # Nur feste Platten (DriveType 3). Netzlaufwerke (4) mountet Docker Desktop
     # nicht zuverlaessig, Wechselmedien (2) sind beim naechsten Start weg.
     try {
+        # Ohne Dateisystem heisst: gesperrt (BitLocker) oder nicht formatiert. Eines davon
+        # in der Liste, und Docker startet gar nichts.
         return @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" -ErrorAction Stop |
+            Where-Object { $_.FileSystem } |
             ForEach-Object { $_.DeviceID.Substring(0, 1).ToUpper() } | Sort-Object)
     } catch {
         return @(Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Root -match '^[A-Z]:\\$' } |
@@ -331,11 +337,21 @@ function Get-SetupStep([string]$Url) {
 # Lokale Installation? (Entwicklungsmaschine)
 # --------------------------------------------------------------------------
 
+function Test-WslDistro {
+    # Eine eigene Linux-Installation, nicht die von Docker Desktop. Aus der Registry,
+    # denn ohne WSL fragt wsl.exe "Beliebige Taste zum Installieren" und wartet eine
+    # Minute -- unsichtbar, weil die Ausgabe hier verworfen wird.
+    param([string]$Key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss")
+    if (-not (Test-Path -LiteralPath $Key)) { return $false }
+    $names = @(Get-ChildItem -LiteralPath $Key | ForEach-Object { $_.GetValue("DistributionName") })
+    return [bool]($names | Where-Object { $_ -and $_ -notlike "docker-desktop*" })
+}
+
 function Test-LocalInstall {
     $rt = Join-Path $env:USERPROFILE ".config\photovault\runtime"
     if ((Test-Path -LiteralPath $rt) -and (Select-String -Path $rt -Pattern '^RUNTIME=local' -Quiet)) { return $true }
     $wsl = Get-Command wsl.exe -ErrorAction SilentlyContinue
-    if ($wsl) {
+    if ($wsl -and (Test-WslDistro)) {
         & wsl.exe -e bash -lc "test -x ~/.venvs/photovault/bin/python" *> $null
         if ($LASTEXITCODE -eq 0) { return $true }
     }
@@ -360,7 +376,7 @@ if ($EmitOverride) {
 $force = $false
 if ($Action -in @("setup", "--docker")) { $force = $true; $Action = "start" }
 
-if (-not $force -and (Test-Path (Join-Path $Repo "start-local.bat")) -and (Test-LocalInstall)) {
+if (-not $force -and (Test-Path -LiteralPath (Join-Path $Repo "start-local.bat")) -and (Test-LocalInstall)) {
     # Nicht den Docker-Wizard neben die lokale Installation stellen: zwei
     # Indizes, die auf verschiedene Pfade zeigen.
     & (Join-Path $Repo "start-local.bat") $Action
@@ -506,7 +522,7 @@ function Start-Verbund([string[]]$More = @()) {
 }
 
 # --- Laufwerke und gewaehlte Ordner -----------------------------------------
-New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
+[void][System.IO.Directory]::CreateDirectory($DataDir)
 if ($script:LanPort) { Write-LanAddress }
 Set-ComposeFiles
 # Ollama darf die Karte auch mit aelterem Treiber nutzen; die API nur mit CUDA 13.
@@ -534,6 +550,13 @@ function Update-Image {
         Say "Suche nach einer neuen Fassung ..."
     } else { Say ("Lade PhotoVault herunter, rund " + $(if ($useGpu) { "4 GB" } else { "1 GB" }) + ". Das dauert ein paar Minuten ...") }
     Compose pull api | Out-Host
+    # Beim ersten Mal nicht am ersten Aussetzer aufgeben: Geladenes behaelt Docker, und
+    # der Ausweg waere ein Bau, der noch viel mehr laedt.
+    for ($n = 1; $n -le 2 -and $LASTEXITCODE -ne 0 -and -not $before; $n++) {
+        Say "Download unterbrochen, neuer Versuch ..."
+        Start-Sleep -Seconds 3
+        Compose pull api | Out-Host
+    }
     if ($LASTEXITCODE -ne 0 -and $before) {
         Warn "Keine Verbindung zum Download -- PhotoVault startet mit der vorhandenen Fassung."
     } elseif ($LASTEXITCODE -ne 0) {

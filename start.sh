@@ -405,7 +405,11 @@ update_image() {
         docker tag "$image" "$IMAGE_REPO:zuletzt"
         say "Suche nach einer neuen Fassung ..."
     else say "Lade PhotoVault herunter, rund $size. Das dauert ein paar Minuten ..."; fi
-    if compose pull api; then :
+    # Beim ersten Mal nicht am ersten Aussetzer aufgeben: Geladenes behaelt Docker, und
+    # der Ausweg waere ein Bau, der noch viel mehr laedt.
+    if compose pull api \
+        || { [ -z "$before" ] && { say "Download unterbrochen, neuer Versuch ..."; sleep 3; compose pull api; }; } \
+        || { [ -z "$before" ] && { say "Download unterbrochen, neuer Versuch ..."; sleep 3; compose pull api; }; }; then :
     elif [ -n "$before" ]; then
         warn "Keine Verbindung zum Download -- PhotoVault startet mit der vorhandenen Fassung."
     else

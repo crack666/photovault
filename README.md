@@ -200,7 +200,8 @@ nicht Python, Datenbanken und Bibliotheken einzeln einrichten muss.
 
 **2. PhotoVault herunterladen.**
 [Als ZIP herunterladen](https://github.com/crack666/photovault/archive/refs/heads/master.zip)
-und irgendwohin entpacken — auf den Desktop reicht.
+und irgendwohin entpacken — auf den Desktop reicht. Unter Windows: Rechtsklick auf die
+ZIP, „Alle extrahieren“; aus der ZIP heraus startet `start.bat` nicht.
 
 **3. Starten.**
 
@@ -208,6 +209,9 @@ und irgendwohin entpacken — auf den Desktop reicht.
 |---|---|
 | Windows | Doppelklick auf **`start.bat`** |
 | macOS / Linux | Terminal im Ordner öffnen, `bash start.sh` eingeben |
+
+Warnt Windows vor einer unbekannten App: „Weitere Informationen“, dann „Trotzdem
+ausführen“ (englisch „More info“, „Run anyway“). Das kommt bei jeder Datei aus dem Internet.
 
 Das Skript fragt nichts. Es prüft Docker (und sagt im Klartext, was fehlt —
 etwa Virtualisierung im BIOS), wählt freie Ports, misst den Grafikspeicher,
