@@ -47,7 +47,7 @@ beantworten. Und Google Fotos kann es, will dafür aber alles haben.
 | Speicher | ~8 GB RAM, ~10 GB Plattenplatz: Programm 4 GB, Modelle 2 GB, dazu Index und Vorschaubilder |
 | Download | beim ersten Start rund 1 GB, beim ersten Einlesen 2 GB Modelle |
 | mit Bildbeschreibungen | zusätzlich 3,4 GB Download für Ollama und 5 bis 20 GB für ein Modell; mit NVIDIA-Karte ist das Programm 4 GB statt 1 GB groß |
-| Fotos | ein Verzeichnis oder eine gemountete Freigabe |
+| Fotos | ein Verzeichnis oder eine gemountete Freigabe; JPEG, PNG, HEIC (iPhone), TIFF, WebP, BMP und Videos |
 
 Gesichtserkennung, Szenenerkennung, Datum, Ereignisse und die Suche brauchen
 keine GPU und kein Sprachmodell.
@@ -174,6 +174,11 @@ Die vorige Fassung wird ab der ersten Aktualisierung mit den Startdateien vom
 > - Namen, Alben, Beschreibungen und Papierkorb bleiben. Es muss nichts neu
 >   eingelesen werden, und es braucht kein weiteres Programm.
 
+
+> **Neu seit 31.12.2026: iPhone-Fotos (HEIC).** Bis dahin zählte PhotoVault sie mit,
+> konnte sie aber nicht lesen: kein Vorschaubild, keine Gesichter. Nach dem Aktualisieren
+> einmal „Neue Dateien einlesen“ starten, dann holt es sie nach; Namen und Notizen bleiben.
+> Ohne Docker vorher `pip install -e .` in der eigenen venv.
 
 > **Neu seit 25.12.2026:** neue Startdateien, also ZIP über den alten Ordner
 > entpacken. Damit startet PhotoVault auch ohne Internet, und es gibt den Rückweg

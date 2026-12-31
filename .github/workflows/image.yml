@@ -100,6 +100,7 @@ jobs:
           docker run --rm photovault:smoke python -c "
           import insightface, open_clip, onnxruntime, umap, sklearn, torch, torchvision, fastapi
           import api.main, ingest.pipeline, ingest.settings
+          assert ingest.HEIC, 'HEIC (iPhone) nicht lesbar'
           print('torch', torch.__version__, 'torchvision', torchvision.__version__, 'cuda-build', torch.version.cuda)
           print('onnxruntime', onnxruntime.__version__, onnxruntime.get_available_providers())
           variant = '${{ matrix.variant }}'
