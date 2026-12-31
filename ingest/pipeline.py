@@ -536,7 +536,8 @@ class IngestPipeline:
         from ingest.captioner import grounded_text  # noqa: F401  (Kompatibilitaet)
         from ingest.parallel import StageClock, available_mb, fit_to_memory, run_parallel
 
-        cfg = self.config
+        cfg, job = self.config, self.job
+        assert job is not None
         clock = StageClock()
         self.parallel_clock = clock
         # Modelle vorab laden -- sonst tun es mehrere Threads gleichzeitig.
@@ -791,7 +792,7 @@ class IngestPipeline:
             finish=finish,
             on_progress=on_progress,
             clock=clock,
-            on_error=self.job.fail,
+            on_error=job.fail,
         )
         self.progress.processed = stats.processed
         self.progress.errors = stats.errors
