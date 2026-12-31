@@ -120,6 +120,16 @@ def candidates(
 MIN_NEW_SIZE = 10
 
 
+def min_group(faces_total: int) -> int:
+    """Ab wie vielen Gesichtern eine neue Gruppe gefragt wird.
+
+    Zehn passt zu einem gewachsenen Archiv. In den ersten paar hundert Fotos
+    kommt kaum jemand zehnmal vor, und "Wer ist das?" blieb dort leer, obwohl
+    Gesichter gefunden waren. Ab 2.000 Gesichtern gilt die Zehn.
+    """
+    return max(3, min(MIN_NEW_SIZE, faces_total // 200))
+
+
 def queue_cards(
     unlabeled: list[dict[str, Any]],
     labeled: list[dict[str, Any]],

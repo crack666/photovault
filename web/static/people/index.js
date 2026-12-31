@@ -101,8 +101,8 @@ function paintPeople() {
   appendSection(box, "Ausgeblendet", muted);
 }
 
-/** Niemand hat einen Namen: sagen, wo es weitergeht (#108). Gruppen unter zehn
-    Bildern kommen in „Wer ist das?“ nicht vor, die stehen nur bei „Unbekannte“. */
+/** Niemand hat einen Namen: sagen, wo es weitergeht (#108). Zu kleine
+    Gruppen kommen in „Wer ist das?“ nicht vor, die stehen nur bei „Unbekannte“. */
 async function paintNobody(box) {
   const none = "Noch hat niemand einen Namen.";
   box.innerHTML = `<p class="muted">${none}</p>`;
