@@ -48,6 +48,24 @@ def test_stirbt_vor_der_ersten_meldung(q, monkeypatch):
     assert job["phase"].endswith("Source path not found: /host/nas/fotos")
 
 
+def test_alter_lauf_mit_derselben_pid_verdeckt_den_absturz_nicht(q, monkeypatch):
+    """Nach einem Neustart des Containers beginnen die PIDs von vorn: Der neue Lauf trug die Nummer eines alten,
+    der Absturz galt als dessen Sache, und im Assistenten stand wieder fuer immer "startet ..."."""
+    alt = JobTracker(q, kind="ingest")
+    alt.started_at -= 3600
+    alt.finish("done", phase="fertig")
+    warten = threading.Event()
+    monkeypatch.setattr(route.time, "sleep", lambda s: warten.wait(20))
+    p = _start(monkeypatch, "raise SystemExit('Source path not found')")
+    q.set_payload(route.COLLECTION, {"pid": p.pid, "host": socket.gethostname()},
+                  points=[job_point_id(alt.job_id)], wait=True)
+    warten.set()
+    _bis_vermerkt()
+    neu, davor = list_jobs(q)
+    assert neu["status"] == "error" and neu["phase"].endswith("Source path not found")
+    assert davor["status"] == "done" and davor["phase"] == "fertig"
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="Signale gibt es nur unter POSIX")
 def test_vom_system_beendet_heisst_speicher(q, monkeypatch):
     p = _start(monkeypatch, "import time; time.sleep(60)")

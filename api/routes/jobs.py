@@ -585,8 +585,12 @@ def _why_died(code: int, log_path: Path) -> str:
     return f"Der Lauf ist abgebrochen: {last[:240]}" if last else f"Der Lauf ist abgebrochen (Code {code})."
 
 
-def _watch(proc: subprocess.Popen, kind: str, log_path: Path, listed: bool = True) -> None:
+def _watch(proc: subprocess.Popen, kind: str, log_path: Path, listed: bool = True, begun: float = 0.0) -> None:
     """Auf das Ende warten und einen Absturz in die Liste schreiben.
+
+    `begun`: die Zeit unmittelbar vor dem Start. PIDs fangen nach jedem Neustart
+    des Containers wieder klein an; ein alter Eintrag mit derselben Nummer ist
+    nicht dieser Lauf.
 
     Stirbt ein Lauf, bevor er sich meldet (Freigabe weg, Paket fehlt), stand im
     Assistenten fuer immer "startet …". Nimmt ihm das System den Speicher weg,
@@ -602,7 +606,8 @@ def _watch(proc: subprocess.Popen, kind: str, log_path: Path, listed: bool = Tru
         q = client()
         here = socket.gethostname()
         mine = next((j for j in list_jobs(q, limit=10_000)
-                     if j.get("pid") == proc.pid and j.get("host") == here), None)
+                     if j.get("pid") == proc.pid and j.get("host") == here
+                     and j["started_at"] >= begun), None)
         if mine is None:
             JobTracker(q, kind=kind).finish("error", phase=why)
         elif mine.get("status") in ("running", "stale"):
@@ -642,6 +647,7 @@ def run_job(req: RunRequest) -> dict:
     log_path = LOG_DIR / f"{req.job}-{int(time.time())}.log"
     env = os.environ.copy()
     env["PHOTOVAULT_JOB_CHILD"] = "1"
+    begun = time.time()
     try:
         with log_path.open("ab") as log:
             proc = subprocess.Popen(  # noqa: S603 -- feste Liste, keine Shell
@@ -653,7 +659,7 @@ def run_job(req: RunRequest) -> dict:
         raise HTTPException(500, f"Start fehlgeschlagen: {e}") from e
 
     _children[proc.pid] = (spec.kind, proc)
-    threading.Thread(target=_watch, args=(proc, spec.kind, log_path, not req.dry_run),
+    threading.Thread(target=_watch, args=(proc, spec.kind, log_path, not req.dry_run, begun),
                      daemon=True).start()
     logger.info("Job %s gestartet (pid %s): %s", req.job, proc.pid, " ".join(argv))
     return {
