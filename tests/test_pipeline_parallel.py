@@ -98,6 +98,9 @@ class _Job:
     def update(self, **kw):
         pass
 
+    def fail(self, path, reason):
+        pass
+
 
 def _frame(tag):
     img = Image.new("RGB", (16, 16), (10, 20, 30))

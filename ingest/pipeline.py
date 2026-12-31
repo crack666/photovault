@@ -787,6 +787,7 @@ class IngestPipeline:
             finish=finish,
             on_progress=on_progress,
             clock=clock,
+            on_error=self.job.fail,
         )
         self.progress.processed = stats.processed
         self.progress.errors = stats.errors

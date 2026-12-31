@@ -112,15 +112,22 @@ def run_parallel(
     finish: Callable[[list], None],
     on_progress: Optional[Callable[[int, str], None]] = None,
     clock: Optional[StageClock] = None,
+    on_error: Optional[Callable[[str, str], None]] = None,
 ) -> Stats:
     """Fließband über `files`.
 
     `build_record` läuft im Reader-Pool (Datei lesen, dekodieren, Metadaten),
     `gpu_step` im einzelnen GPU-Thread auf einem Stapel, `finish` im
-    Writer-Pool auf einem Stapel.
+    Writer-Pool auf einem Stapel. `on_error` erfaehrt Datei und Grund.
     """
     clock = clock or StageClock()
     stats = Stats()
+
+    def failed(path: str, why: Any) -> None:
+        stats.fail()
+        if on_error:
+            on_error(path, str(why) or type(why).__name__)
+
     to_gpu: queue.Queue = queue.Queue(maxsize=max(4, IMAGE_QUEUE))
     to_write: queue.Queue = queue.Queue(maxsize=max(8, RECORD_QUEUE))
     paths: queue.Queue = queue.Queue()
@@ -142,7 +149,7 @@ def run_parallel(
                     stats.fail()
             except Exception as e:
                 logger.warning("Read stage failed for %s: %s", fp, e)
-                stats.fail()
+                failed(fp, e)
 
     def gpu() -> None:
         """Ein Thread, aber in Stapeln -- CLIP läuft so deutlich effizienter."""
@@ -174,8 +181,8 @@ def run_parallel(
                 gpu_step(batch)
         except Exception as e:
             logger.warning("GPU stage failed for %d items: %s", len(batch), e)
-            for _ in batch:
-                stats.fail()
+            for item in batch:
+                failed(getattr(item, "file_path", "") or "", e)
             return
         for item in batch:
             why = getattr(item, "_gpu_error", None)
@@ -217,8 +224,8 @@ def run_parallel(
                     on_progress(n, getattr(item, "file_path", "") or "")
         except Exception as e:
             logger.warning("Write stage failed for %d items: %s", len(batch), e)
-            for _ in batch:
-                stats.fail()
+            for item in batch:
+                failed(getattr(item, "file_path", "") or "", e)
 
     readers = [threading.Thread(target=reader, name=f"read-{i}", daemon=True)
                for i in range(io_workers)]
