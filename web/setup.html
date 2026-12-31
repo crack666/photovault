@@ -587,8 +587,8 @@ $("nas-add").addEventListener("click", async () => {
     setMsg("msg-1", "Freigabe eingebunden — links im Baum unter nas.", "ok");
     await browse(eintrag.mount);
   } else if (ok) {
-    setMsg("msg-1", "PhotoVault ist neu gestartet, aber die Freigabe ist leer oder nicht erreichbar — "
-      + "Adresse, Benutzer und Passwort prüfen (Fenster von start.bat: docker compose logs api).", "err");
+    setMsg("msg-1", "PhotoVault ist neu gestartet, aber die Freigabe ist leer oder nicht erreichbar. "
+      + "Adresse, Benutzer und Passwort prüfen und noch einmal eintragen; der genaue Grund steht im Fenster von start.bat.", "err");
   }
 });
 

@@ -380,13 +380,13 @@ leitet von dort in die VM.
 | | |
 |---|---|
 | „Docker laeuft nicht" | Docker Desktop öffnen und warten, bis das Symbol ruhig steht. Startet Docker Desktop selbst nicht: Virtualisierung im BIOS („SVM Mode" / „VT-x"), dann `wsl --update` |
-| Port 8000 belegt | `start.bat` nimmt selbst den nächsten freien; sonst in `.env` `API_PORT=8080` setzen |
+| Port belegt | `start.bat` nimmt selbst den nächsten freien und nennt ihn, auch wenn ein anderes Programm ihn erst später belegt (bis 31.12.2026 nur beim allerersten Start); von Hand: in `.env` `API_PORT=8080` |
 | „Docker sieht die Grafikkarte nicht" | Docker Desktop → Settings → General → „Use the WSL 2 based engine"; NVIDIA-Treiber ab 580, `wsl --update`, Neustart. Eine `.wslconfig` braucht es **nicht** — die Durchreichung kommt vom Windows-Treiber (gemessen 20.09.2026: `docker run --gpus all … nvidia-smi -L` ohne jeden Eintrag) |
 | Handy erreicht PhotoVault nicht | `start.bat lan` ausgeführt? Gleiches WLAN, kein Gäste-WLAN? Dann die Firewall des Rechners: Port 8044 für private Netze erlauben |
 | Nichts wird gefunden | im Wizard oder unter Jobs die Ordner anhaken; in `data/sources.txt` beginnen die Pfade mit `/host/d/…`, nicht mit `D:\` |
 | Seit dem Update klemmt etwas | `start.bat zurueck`, später `start.bat aktuell` |
 | Seite lädt nicht | `docker compose logs api` zeigt, woran es liegt |
-| NAS erscheint nicht in der Ordnerliste | `docker compose logs api` — meist Benutzer/Passwort; `data/nas-volumes.yml` enthält die Definition |
+| NAS erscheint nicht in der Ordnerliste | Adresse, Benutzer oder Passwort stimmen nicht, oder das NAS ist aus. PhotoVault startet dann ohne die Freigabe, der Grund steht im Fenster von `start.bat`; unter `/setup` neu eintragen |
 | Ein zweiter Lauf fängt „von vorn" an | Er überspringt, was im Index ist, und sagt es. Wirklich von vorn heißt es nur, wenn der Ordner umbenannt wurde (Compose-Projekt) oder der Mount-Pfad ein anderer ist |
 | Von vorn anfangen | `docker compose down -v` löscht den Index, und mit ihm die anderen Volumes des Verbunds: Vorschaubilder und geladene Modelle (Ollama 5 bis 20 GB, kommen beim nächsten Start neu). Die Fotos bleiben unberührt. |
 

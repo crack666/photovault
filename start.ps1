@@ -105,6 +105,24 @@ function Get-FreePort([int]$From) {
     return $From
 }
 
+function Test-OwnPort([int]$Port) {
+    # Unser eigener Container darf den Port natuerlich haben.
+    return [bool](& docker ps -q --filter "label=com.docker.compose.project=photovault" --filter "publish=$Port" 2>$null)
+}
+
+function Repair-Port([string]$Key, [int]$Default, [string]$What) {
+    # Die Ports stehen seit dem ersten Start in der .env. Belegt spaeter ein anderes
+    # Programm einen (ein eigenes Ollama etwa nimmt 11434), startete der Verbund nicht mehr.
+    $old = $Default
+    $stored = (Read-EnvFile)[$Key]
+    if ($stored) { $old = [int]$stored }
+    if ((Test-OwnPort $old) -or (Test-PortFree $old)) { return }
+    $new = Get-FreePort $old
+    if ($new -eq $old) { return }
+    Set-EnvValue $Key $new
+    Warn "Port $old benutzt inzwischen ein anderes Programm -- $What nimmt jetzt $new."
+}
+
 function Get-VramMb {
     # nvidia-smi liegt bei jedem NVIDIA-Treiber; ohne Karte gibt es den Befehl nicht.
     $cmd = Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
@@ -382,6 +400,10 @@ if (-not (Test-Path -LiteralPath $EnvFile)) {
     if ($api -ne 8000 -or $qd -ne 6333) { Warn "Port 8000 oder 6333 war belegt -- PhotoVault nimmt $api / $qd." }
     $envMap = Read-EnvFile
 }
+Repair-Port "API_PORT" 8000 "PhotoVault (die Adresse im Browser)"
+Repair-Port "QDRANT_PORT" 6333 "die Datenbank"
+if ($envMap["COMPOSE_PROFILES"] -match "ollama") { Repair-Port "OLLAMA_PORT" 11434 "das mitgelieferte Ollama" }
+$envMap = Read-EnvFile
 $vram = Get-VramMb
 # Die Karte benutzen, wenn eine da ist und der Treiber CUDA 13 kann -- es sei
 # denn, die .env sagt nein. Ollama bekommt sie in jedem Fall, das eigene
@@ -433,6 +455,10 @@ if ($Action -eq "lan") {
 }
 if ($Action -eq "lan-aus") { Set-EnvValue "PHOTOVAULT_LAN" "0" }
 $envMap = Read-EnvFile
+if ($envMap["PHOTOVAULT_LAN"] -eq "1") {
+    Repair-Port "PHOTOVAULT_LAN_PORT" 8044 "die Adresse fuers Handy"
+    $envMap = Read-EnvFile
+}
 $script:LanPort = ""
 if ($envMap["PHOTOVAULT_LAN"] -eq "1") { $script:LanPort = if ($envMap["PHOTOVAULT_LAN_PORT"]) { $envMap["PHOTOVAULT_LAN_PORT"] } else { "8044" } }
 
@@ -448,12 +474,35 @@ function Write-LanAddress {
     [System.IO.File]::WriteAllText((Join-Path $DataDir "heimnetz-adressen.txt"), ($ips -join "`n"))
 }
 
-function Set-ComposeFiles {
+function Set-ComposeFiles([bool]$WithNas = $true) {
     # Compose fuehrt beliebig viele Dateien zusammen; Trenner unter Windows ist ';'.
     $files = @("docker-compose.yml", "docker-compose.override.yml")
-    if (Test-Path -LiteralPath $NasFile) { $files += "data/nas-volumes.yml" }
+    if ($WithNas -and (Test-Path -LiteralPath $NasFile)) { $files += "data/nas-volumes.yml" }
     Set-EnvValue "COMPOSE_FILE" ($files -join ";")
     Set-EnvValue "COMPOSE_PATH_SEPARATOR" ";"
+}
+
+function Start-Verbund([string[]]$More = @()) {
+    <#
+    Hochfahren; laesst sich eine Freigabe nicht einbinden (NAS aus, Passwort
+    falsch), dann ohne sie. Docker startet den Container sonst gar nicht
+    (gemessen 31.12.2026), und ohne die Seite liesse sich auch das Passwort
+    nicht berichtigen: PhotoVault waere nach einem Tippfehler fuer immer zu.
+    #>
+    Compose up -d @More | Out-Host
+    if ($LASTEXITCODE -eq 0) { return $true }
+    if (-not ((Test-Path -LiteralPath $NasFile) -and (Select-String -LiteralPath $NasFile -Pattern "type: cifs" -Quiet))) { return $false }
+    Warn "So startet es nicht. Neuer Versuch ohne die Netzwerkfreigaben ..."
+    Set-ComposeFiles $false
+    Compose up -d @More | Out-Host
+    if ($LASTEXITCODE -eq 0) {
+        Warn "Die Netzwerkfreigabe laesst sich nicht einbinden, PhotoVault laeuft ohne sie."
+        Say "NAS an und im selben Netz? Dann start.bat noch einmal. Adresse, Benutzer oder"
+        Say "Passwort falsch: im Browser unter /setup neu eintragen. Fotos und Namen bleiben."
+        return $true
+    }
+    Set-ComposeFiles
+    return $false
 }
 
 # --- Laufwerke und gewaehlte Ordner -----------------------------------------
@@ -524,9 +573,9 @@ function Save-Qdrant {
 }
 Save-Qdrant
 Say "Starte ..."
-Compose up -d --no-build
-if ($LASTEXITCODE -ne 0) {
+if (-not (Start-Verbund @("--no-build"))) {
     Bad "Start fehlgeschlagen. Die Meldung oben sagt meist, warum."
+    Say "Brach ein Download ab? start.bat noch einmal: Geladenes bleibt, es geht dort weiter."
     exit 1
 }
 Write-Host -NoNewline "  Warte, bis PhotoVault bereit ist "
@@ -564,7 +613,7 @@ while (((Get-Date) - $t0).TotalMinutes -lt 120) {
         # Schritt danach zurueck; solange er steht, nicht noch einmal starten.
         Ok "Freigabe einbinden ..."
         Set-ComposeFiles
-        Compose up -d
+        if (-not (Start-Verbund)) { Bad "Start fehlgeschlagen. Die Meldung oben sagt meist, warum."; exit 1 }
         Write-Host -NoNewline "  Warte, bis PhotoVault wieder da ist "
         if (-not (Wait-Api $poll 300 "")) { Bad "PhotoVault kommt nicht hoch. Protokoll: docker compose logs api"; exit 1 }
         $t1 = Get-Date
@@ -583,7 +632,7 @@ else {
     Warn "Keine Ordner in data/sources.txt gefunden, die auf ein Laufwerk oder eine Freigabe zeigen -- nichts einzubinden."
     exit 0
 }
-Compose up -d
+if (-not (Start-Verbund)) { Bad "Start fehlgeschlagen. Die Meldung oben sagt meist, warum."; exit 1 }
 Write-Host -NoNewline "  Warte, bis PhotoVault wieder da ist "
 if (-not (Wait-Api $poll 300 "")) {
     Bad "PhotoVault kommt nach dem Neustart nicht hoch. Protokoll: docker compose logs api"
