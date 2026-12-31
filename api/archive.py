@@ -81,6 +81,10 @@ def source_unavailable(file_path: str) -> str | None:
     return None
 
 
+def _why(path: str | None) -> str | None:
+    return source_unavailable(path) if path else why_unavailable()
+
+
 def media_http_error(exc: BaseException, path: str | None = None) -> HTTPException:
     """404/503/500 fuer Bildrouten — immer `no-store`.
 
@@ -92,10 +96,10 @@ def media_http_error(exc: BaseException, path: str | None = None) -> HTTPExcepti
         isinstance(exc, OSError) and not isinstance(exc, FileNotFoundError)
         and is_transient(exc)
     ):
-        detail = why_unavailable(path) or str(exc) or "Fotoarchiv nicht erreichbar"
+        detail = _why(path) or str(exc) or "Fotoarchiv nicht erreichbar"
         return HTTPException(503, detail, headers=NO_STORE)
     if isinstance(exc, FileNotFoundError):
-        reason = why_unavailable(path)
+        reason = _why(path)
         if reason:
             return HTTPException(503, reason, headers=NO_STORE)
         return HTTPException(404, "image missing", headers=NO_STORE)
