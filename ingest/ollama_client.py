@@ -179,8 +179,12 @@ def ollama_tags(timeout: int = 5) -> list[dict[str, Any]]:
     return list(data.get("models", []))
 
 
-def ollama_pull(name: str, timeout: int = 30):
+def ollama_pull(name: str, timeout: int = 900):
     """Ein Modell ziehen (Setup-Wizard); die offene Antwort streamt NDJSON.
+
+    `timeout` gilt fuer die Pause zwischen zwei Zeilen. Am Ende prueft Ollama die
+    Pruefsumme und sagt so lange nichts: bei 7 GB auf einer Festplatte ueber
+    eine Minute. Mit 30 s (bis 31.12.2026) brach ein fertiger Download dort ab.
 
     Der Aufrufer liest sie zeilenweise und schliesst sie selbst.
     """
