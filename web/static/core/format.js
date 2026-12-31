@@ -112,7 +112,7 @@ export function faceStatsLine(s) {
   const parts = [`${named} von ${s.faces_total} mit Namen`];
   if (s.faces_skipped) parts.push(`${s.faces_skipped} übersprungen`);
   if (s.faces_ignored) parts.push(`${s.faces_ignored} ignoriert`);
-  if (s.faces_small) parts.push(`${s.faces_small} in Gruppen unter 10`);
+  if (s.faces_small) parts.push(`${s.faces_small} in Gruppen unter ${s.min_size ?? 10}`);
   else if (s.faces_unlabeled && !(s.faces_in_queue > 0)) {
     parts.push(`${s.faces_unlabeled} unbenannt`);
   }

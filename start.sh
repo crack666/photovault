@@ -257,6 +257,21 @@ set_env() {  # set_env KEY WERT -- Zeile ersetzen oder anhaengen
         echo "$1=$2" >> "$ENV_FILE"
     fi
 }
+env_value() { grep "^$1=" "$ENV_FILE" | head -1 | cut -d= -f2; }
+# Die Ports stehen seit dem ersten Start in der .env. Belegt spaeter ein anderes
+# Programm einen (ein eigenes Ollama etwa nimmt 11434), startete der Verbund nicht mehr.
+port_pruefen() {   # port_pruefen KEY VORGABE WAS
+    local old new
+    old="$(env_value "$1")"; old="${old:-$2}"
+    port_free "$old" && return 0
+    [ -n "$(docker ps -q --filter label=com.docker.compose.project=photovault --filter "publish=$old" 2>/dev/null)" ] && return 0
+    new="$(free_port "$old")"
+    set_env "$1" "$new"
+    warn "Port $old benutzt inzwischen ein anderes Programm -- $3 nimmt jetzt $new."
+}
+port_pruefen API_PORT 8000 "PhotoVault (die Adresse im Browser)"
+port_pruefen QDRANT_PORT 6333 "die Datenbank"
+case "$(env_value COMPOSE_PROFILES)" in *ollama*) port_pruefen OLLAMA_PORT 11434 "das mitgelieferte Ollama" ;; esac
 vram="$(vram_mb)"
 # Die Karte benutzen, wenn eine da ist -- es sei denn, die .env sagt nein.
 # Unter macOS reicht Docker Desktop keine GPU durch; dort bleibt es beim Prozessor.
@@ -304,7 +319,6 @@ port="$(grep '^API_PORT=' "$ENV_FILE" | head -1 | cut -d= -f2)"; port="${port:-8
 url="http://localhost:$port"
 
 # Heimnetz: aus, solange es niemand einschaltet.
-env_value() { grep "^$1=" "$ENV_FILE" | head -1 | cut -d= -f2; }
 case "$ACTION" in
     lan)     set_env PHOTOVAULT_LAN 1
              [ -n "$(env_value PHOTOVAULT_LAN_PORT)" ] || set_env PHOTOVAULT_LAN_PORT "$(free_port 8044)" ;;
@@ -323,7 +337,10 @@ pinned=0
 [ "$(env_value PHOTOVAULT_FASSUNG)" = vorher ] && { pinned=1; set_env PHOTOVAULT_IMAGE_TAG vorher; }
 
 LAN_PORT=""
-if [ "$(env_value PHOTOVAULT_LAN)" = "1" ]; then LAN_PORT="$(env_value PHOTOVAULT_LAN_PORT)"; LAN_PORT="${LAN_PORT:-8044}"; fi
+if [ "$(env_value PHOTOVAULT_LAN)" = "1" ]; then
+    port_pruefen PHOTOVAULT_LAN_PORT 8044 "die Adresse fuers Handy"
+    LAN_PORT="$(env_value PHOTOVAULT_LAN_PORT)"; LAN_PORT="${LAN_PORT:-8044}"
+fi
 
 # Aus dem Container ist die Adresse dieses Rechners nicht zu sehen; die Seite
 # /heimnetz zeigt, was hier gemessen wird.
@@ -339,10 +356,28 @@ lan_addresses() {
     esac
 }
 
-set_compose_files() {
+set_compose_files() {   # set_compose_files [ohne]: ohne die Netzwerkfreigaben
     local files="docker-compose.yml:docker-compose.override.yml"
-    [ -f "$NAS_FILE" ] && files="$files:data/nas-volumes.yml"
+    [ "${1:-}" != ohne ] && [ -f "$NAS_FILE" ] && files="$files:data/nas-volumes.yml"
     set_env COMPOSE_FILE "$files"
+}
+# Hochfahren; laesst sich eine Freigabe nicht einbinden (NAS aus, Passwort
+# falsch), dann ohne sie. Docker startet den Container sonst gar nicht
+# (gemessen 31.12.2026), und ohne die Seite liesse sich auch das Passwort
+# nicht berichtigen.
+verbund_starten() {
+    compose up -d "$@" && return 0
+    grep -q "type: cifs" "$NAS_FILE" 2>/dev/null || return 1
+    warn "So startet es nicht. Neuer Versuch ohne die Netzwerkfreigaben ..."
+    set_compose_files ohne
+    if compose up -d "$@"; then
+        warn "Die Netzwerkfreigabe laesst sich nicht einbinden, PhotoVault laeuft ohne sie."
+        say "NAS an und im selben Netz? Dann noch einmal starten. Adresse, Benutzer oder"
+        say "Passwort falsch: im Browser unter /setup neu eintragen. Fotos und Namen bleiben."
+        return 0
+    fi
+    set_compose_files
+    return 1
 }
 
 # --- 3. Orte und gewaehlte Ordner --------------------------------------------
@@ -370,7 +405,11 @@ update_image() {
         docker tag "$image" "$IMAGE_REPO:zuletzt"
         say "Suche nach einer neuen Fassung ..."
     else say "Lade PhotoVault herunter, rund $size. Das dauert ein paar Minuten ..."; fi
-    if compose pull api; then :
+    # Beim ersten Mal nicht am ersten Aussetzer aufgeben: Geladenes behaelt Docker, und
+    # der Ausweg waere ein Bau, der noch viel mehr laedt.
+    if compose pull api \
+        || { [ -z "$before" ] && { say "Download unterbrochen, neuer Versuch ..."; sleep 3; compose pull api; }; } \
+        || { [ -z "$before" ] && { say "Download unterbrochen, neuer Versuch ..."; sleep 3; compose pull api; }; }; then :
     elif [ -n "$before" ]; then
         warn "Keine Verbindung zum Download -- PhotoVault startet mit der vorhandenen Fassung."
     else
@@ -412,7 +451,11 @@ qdrant_sichern() {
 }
 qdrant_sichern
 say "Starte ..."
-compose up -d --no-build || { bad "Start fehlgeschlagen. Die Meldung oben sagt meist, warum."; exit 1; }
+verbund_starten --no-build || {
+    bad "Start fehlgeschlagen. Die Meldung oben sagt meist, warum."
+    say "Brach ein Download ab? Noch einmal starten: Geladenes bleibt, es geht dort weiter."
+    exit 1
+}
 
 wait_api() {
     local seconds="$1" note="$2" t0 shown=0
@@ -463,7 +506,7 @@ while [ $(( $(date +%s) - t0 )) -lt 7200 ]; do
             # Freigabe eingetragen: Volume-Datei des Servers aufnehmen, Container neu.
             ok "Freigabe einbinden ..."
             set_compose_files
-            compose up -d
+            verbund_starten || { bad "Start fehlgeschlagen. Die Meldung oben sagt meist, warum."; exit 1; }
             printf "  Warte, bis PhotoVault wieder da ist "
             wait_api 300 "" || { bad "PhotoVault kommt nicht hoch. Protokoll: docker compose logs api"; exit 1; }
             t1=$(date +%s)
@@ -484,7 +527,7 @@ else
     warn "Keine Ordner in data/sources.txt gefunden, die unter /host liegen -- nichts einzubinden."
     exit 0
 fi
-compose up -d
+verbund_starten || { bad "Start fehlgeschlagen. Die Meldung oben sagt meist, warum."; exit 1; }
 printf "  Warte, bis PhotoVault wieder da ist "
 wait_api 300 "" || { bad "PhotoVault kommt nach dem Neustart nicht hoch. Protokoll: docker compose logs api"; exit 1; }
 ok "Fertig -- weiter im Browser. Dieses Fenster kann zu."

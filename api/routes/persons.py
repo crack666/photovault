@@ -176,16 +176,19 @@ def invalidate_clusters() -> None:
 
 @router.get("/unlabeled")
 def unlabeled_clusters(limit: int = 40, max_faces: int = 30000,
-                       min_size: int = 10) -> dict:
+                       min_size: Optional[int] = None) -> dict:
     """Queue für „Wer ist das?": Nachzügler bekannter Personen zuerst.
 
-    Kleingruppen unter `min_size` (Passanten, 3–9 Bilder) bleiben unbenannt
-    und tauchen in der Einzelansicht auf, nicht als eigene Karte.
+    Kleingruppen unter `min_size` (Passanten) bleiben unbenannt und tauchen in
+    der Einzelansicht auf, nicht als eigene Karte. Ohne Angabe richtet sich die
+    Schwelle nach der Größe der Sammlung (`min_group`).
     """
-    from api.known_faces import queue_cards
+    from api.known_faces import min_group, queue_cards
 
     q = client()
     stats = _face_stats(q)
+    if min_size is None:
+        min_size = min_group(stats["faces_total"])
     signature = f"{stats['faces_unlabeled']}:{stats['faces_labeled']}:{max_faces}:{min_size}"
 
     cards = _cluster_cache["clusters"] if _cluster_cache["signature"] == signature else None
@@ -234,7 +237,7 @@ def unlabeled_clusters(limit: int = 40, max_faces: int = 30000,
             rec["kind"] = rec.get("kind") or "new"
         out.append(rec)
     queued = sum(int(c.get("size") or 0) for c in cards)
-    stats = {**stats, "faces_in_queue": queued,
+    stats = {**stats, "faces_in_queue": queued, "min_size": min_size,
              "faces_small": max(0, (stats.get("faces_unlabeled") or 0) - queued)}
     return {
         "clusters": out,

@@ -523,7 +523,9 @@ $("next-1").addEventListener("click", async () => {
   }
   // `sources-done` stand schon vorher da: das Startskript ist fertig und beendet,
   // es kommt kein Neustart mehr. Neue Ordner bindet der naechste Start ein.
-  const skriptWartet = (S.state?.setup?.step || "sources") === "sources";
+  // `nas-added` steht noch da, wenn die Seite beim Einbinden einer Freigabe neu
+  // geladen wurde: auch dann wartet das Skript.
+  const skriptWartet = ["sources", "nas-added"].includes(S.state?.setup?.step || "sources");
   try { await loadState(); } catch {}
   if (!S.state?.two_phase || S.state?.sources?.writable || !skriptWartet) { await enterIngest(); return; }
   if (await waitForRestart("Einen Moment — die Ordner werden beschreibbar eingebunden.")) await enterIngest();
@@ -585,8 +587,8 @@ $("nas-add").addEventListener("click", async () => {
     setMsg("msg-1", "Freigabe eingebunden — links im Baum unter nas.", "ok");
     await browse(eintrag.mount);
   } else if (ok) {
-    setMsg("msg-1", "PhotoVault ist neu gestartet, aber die Freigabe ist leer oder nicht erreichbar — "
-      + "Adresse, Benutzer und Passwort prüfen (Fenster von start.bat: docker compose logs api).", "err");
+    setMsg("msg-1", "PhotoVault ist neu gestartet, aber die Freigabe ist leer oder nicht erreichbar. "
+      + "Adresse, Benutzer und Passwort prüfen und noch einmal eintragen; der genaue Grund steht im Fenster von start.bat.", "err");
   }
 });
 
@@ -663,7 +665,13 @@ async function pollIngest() {
     ${j.errors ? `<span><b>${num(j.errors)}</b> Fehler</span>` : ""}`;
   $("ingest-phase").textContent = j.phase || "";
   $("btn-abort").dataset.job = j.job_id;
-  if (j.status === "error") {   // Grund zeigen, und der Knopf fuer den naechsten Versuch bleibt da
+  // Grund zeigen, und der Knopf fuer den naechsten Versuch bleibt da. Auch nach
+  // "Beenden" und nach einem Neustart des Rechners mitten im Lauf.
+  const halt = { error: j.phase || "Der Lauf ist gescheitert.",
+    aborted: `Beendet: ${num(j.processed)} von ${num(j.total)} Fotos sind eingelesen. „Jetzt einlesen“ macht dort weiter.`,
+    stale: `Der Lauf wurde unterbrochen, ${num(j.processed)} von ${num(j.total)} Fotos sind eingelesen. „Jetzt einlesen“ macht dort weiter.`,
+  }[j.status];
+  if (halt) {
     clearInterval(S.ingestTimer);
     S.failedJob = j.job_id;
     $("ingest-run").hidden = true;
@@ -671,7 +679,7 @@ async function pollIngest() {
     $("btn-ingest").disabled = false;
     $("next-2").textContent = "Weiter ohne Einlesen";
     $("next-2").hidden = false;
-    setMsg("ingest-ready", j.phase || "Der Lauf ist gescheitert.", "err");
+    setMsg("ingest-ready", halt, j.status === "aborted" ? "" : "err");
     return;
   }
   if (j.status !== "running") {
@@ -679,10 +687,10 @@ async function pollIngest() {
     $("ingest-bar").classList.add("done");
     $("ingest-run").hidden = true;
     $("ingest-done").hidden = false;
-    setMsg("ingest-summary", j.status === "done"
-      ? `Fertig: ${num(j.processed)} Fotos eingelesen${j.skipped ? `, ${num(j.skipped)} waren schon im Index` : ""}${j.errors ? `, ${num(j.errors)} mit Fehler` : ""}.`
-      : `Lauf ${j.status}: ${num(j.processed)} von ${num(j.total)} — der Rest folgt beim nächsten Lauf.`,
-      j.status === "done" ? "ok" : "");
+    setMsg("ingest-summary",
+      `Fertig: ${num(j.processed)} Fotos eingelesen${j.skipped ? `, ${num(j.skipped)} waren schon im Index` : ""}${
+        j.errors ? `. ${num(j.errors)} gingen nicht; welche, steht unter Jobs. Der nächste Lauf versucht sie noch einmal` : ""}.`,
+      j.errors ? "" : "ok");
     $("next-2").textContent = "Weiter";
     $("next-2").hidden = false;
     try { await loadState(); } catch {}

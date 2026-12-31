@@ -16,7 +16,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from api.archive import media_http_error, why_unavailable
+from api.archive import media_http_error, source_unavailable, why_unavailable
 from api.qdrant_util import FACES, PHOTOS, client, visible
 from api.thumbs import drop_cached, make_thumb
 from ingest.captioner import unwrap_caption
@@ -413,7 +413,7 @@ def photo_thumb(point_id: str, size: int = 320):
         # Sonst klebt `file_warning=missing` an tausend Fotos, die da sind.
         if err.status_code == 404:
             _stamp_file_warning(q, point_id, payload, "missing")
-        elif err.status_code >= 500 and why_unavailable(path) is None:
+        elif err.status_code >= 500 and source_unavailable(path) is None:
             _stamp_file_warning(q, point_id, payload, "unreadable")
         raise err from e
     # `make_thumb` prueft die Endemarkierung schon -- aber nur, wenn es das

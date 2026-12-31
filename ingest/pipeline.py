@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
+from ingest import HEIC
 from ingest.gpu_tor import Pause as GpuPause
 from ingest.gpu_tor import call_with_pause
 
@@ -533,21 +534,25 @@ class IngestPipeline:
         """Fließband statt Reihenfolge -- siehe ingest/parallel.py."""
         from ingest import grounding
         from ingest.captioner import grounded_text  # noqa: F401  (Kompatibilitaet)
-        from ingest.parallel import StageClock, run_parallel
+        from ingest.parallel import StageClock, available_mb, fit_to_memory, run_parallel
 
-        cfg = self.config
+        cfg, job = self.config, self.job
+        assert job is not None
         clock = StageClock()
         self.parallel_clock = clock
-        io_workers = cfg.workers
-        write_workers = max(1, min(4, cfg.workers // 2))
-        logger.info(
-            "Parallel mode: %d readers, 1 GPU worker (batch %d), %d writers",
-            io_workers, cfg.gpu_batch, write_workers,
-        )
-
         # Modelle vorab laden -- sonst tun es mehrere Threads gleichzeitig.
         face_emb._ensure_loaded()
         scene._ensure_loaded()
+
+        # Erst danach messen: die Modelle selbst belegen rund 2 GB.
+        free_mb = available_mb()
+        io_workers, gpu_batch, image_queue = fit_to_memory(cfg.workers, cfg.gpu_batch, free_mb)
+        write_workers = max(1, min(4, io_workers // 2))
+        logger.info(
+            "Parallel mode: %d readers, 1 GPU worker (batch %d), %d writers, "
+            "%d Bilder in der Warteschlange, %s MB frei",
+            io_workers, gpu_batch, write_workers, image_queue, free_mb,
+        )
 
         def build_record(fp, _clock, _unused):
             from ingest.parallel import _Timed
@@ -780,12 +785,14 @@ class IngestPipeline:
             files,
             io_workers=io_workers,
             write_workers=write_workers,
-            gpu_batch=cfg.gpu_batch,
+            gpu_batch=gpu_batch,
+            image_queue=image_queue,
             build_record=build_record,
             gpu_step=gpu_step,
             finish=finish,
             on_progress=on_progress,
             clock=clock,
+            on_error=job.fail,
         )
         self.progress.processed = stats.processed
         self.progress.errors = stats.errors
@@ -987,13 +994,14 @@ class IngestPipeline:
                 ids = {point_id_for(photo_uid_for(f)): f for f in chunk}
                 for p in writer.client.retrieve(
                     collection_name=self.config.collection, ids=list(ids),
-                    with_payload=["file_path"], with_vectors=False,
+                    with_payload=["file_path", "file_warning"], with_vectors=False,
                 ):
-                    f = ids[str(p.id)]
-                    if ((p.payload or {}).get("file_path") or f) == f:
+                    f, payload = ids[str(p.id)], p.payload or {}
+                    if (payload.get("file_path") or f) == f and not _unread_heic(f, payload):
                         known.add(f)
                 rest = [f for f in chunk if f not in known]
-                known.update(_points_at(writer.client, self.config.collection, rest))
+                at = _points_at(writer.client, self.config.collection, rest)
+                known.update(f for f, payload in at.items() if not _unread_heic(f, payload))
         except Exception as e:
             logger.warning("Resume lookup failed, processing all: %s", e)
             return files
@@ -1089,7 +1097,7 @@ def _points_at(client, collection: str, paths: list[str]) -> dict[str, dict]:
             collection_name=collection, limit=512, offset=offset,
             scroll_filter=Filter(must=[
                 FieldCondition(key="file_path", match=MatchAny(any=list(paths)))]),
-            with_payload=["file_path", "photo_uid", "photo_id", "person_names",
+            with_payload=["file_path", "file_warning", "photo_uid", "photo_id", "person_names",
                           "annotations", "caption_locked", "event_name"],
             with_vectors=False,
         )
@@ -1100,6 +1108,17 @@ def _points_at(client, collection: str, paths: list[str]) -> dict[str, dict]:
                 out[path] = payload
         if offset is None:
             return out
+
+
+def _unread_heic(path: str, payload: dict) -> bool:
+    """Aufgenommen, als PhotoVault HEIC noch nicht lesen konnte (bis 31.12.2026)?
+
+    Dann steht das Foto ohne Vorschaubild und Gesichter im Index und braucht
+    einen zweiten Durchgang. Eine wirklich kaputte Datei wird so bei jedem Lauf
+    noch einmal probiert, das kostet einen Lesezugriff.
+    """
+    return (HEIC and payload.get("file_warning") == "unreadable"
+            and Path(path).suffix.lower() in (".heic", ".heif"))
 
 
 def _has_user_data(payload: dict) -> bool:

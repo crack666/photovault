@@ -441,7 +441,9 @@ class Captioner:
                     "images": images,
                 }],
             },
-            timeout=180,
+            # Ohne Grafikkarte dauert das erste Bild samt Laden des Modells
+            # Minuten; mit 180 s meldete die Probe im Assistenten ein Versagen.
+            timeout=900,
         )
 
 

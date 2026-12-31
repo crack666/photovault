@@ -14,8 +14,11 @@ from __future__ import annotations
 
 import logging
 import os
+import signal
+import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any, Literal, Optional
@@ -27,6 +30,7 @@ from api.capabilities import UNCHECKED, llm_models, missing
 from api.qdrant_util import client
 from ingest.jobs import (
     COLLECTION,
+    JobTracker,
     cmdline_is_job,
     list_jobs,
     mark_job_status,
@@ -359,9 +363,6 @@ def abort_job(job_id: str) -> dict:
     `start-local.sh`), steht die PID in der anderen Namespace. Dann
     abbrechen, wo der Lauf wirklich gestartet wurde.
     """
-    import signal
-    import socket
-
     q = client()
     job = next((j for j in list_jobs(q, limit=10_000) if j.get("job_id") == job_id), None)
     if job is None:
@@ -401,6 +402,7 @@ def abort_job(job_id: str) -> dict:
                 "Die PID gehört nicht zu diesem Lauf — Abbruch verweigert, "
                 "damit nicht der API-Prozess stirbt.",
             )
+        _aborted.add(pid)
         try:
             terminate_group(pid)
             signalled = True
@@ -557,6 +559,61 @@ def build_argv(spec: Runnable, *, dry_run: bool, limit: Optional[int]) -> list[s
     return argv
 
 
+#: Laeufe dieses Servers, die noch leben: PID -> (Art, Prozess). Bis ein Lauf
+#: sich in der Liste meldet, vergehen Sekunden; ein zweiter Klick startete in
+#: der Zeit einen zweiten.
+_children: dict[int, tuple[str, subprocess.Popen]] = {}
+#: Von Hand beendet: das ist kein Absturz.
+_aborted: set[int] = set()
+
+OUT_OF_MEMORY = ("Der Lauf wurde vom System beendet, meistens weil der Arbeitsspeicher nicht "
+                 "gereicht hat. Andere Programme schließen und noch einmal starten: "
+                 "Er macht dort weiter, wo er aufgehört hat.")
+
+
+def _why_died(code: int, log_path: Path) -> str:
+    """Ein Satz fuer den Menschen: Speicher, sonst die letzte Zeile des Protokolls."""
+    if code == -signal.SIGKILL:
+        return OUT_OF_MEMORY
+    try:
+        with log_path.open("rb") as fh:
+            fh.seek(max(0, log_path.stat().st_size - 4096))
+            lines = fh.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        lines = []
+    last = next((z.strip() for z in reversed(lines) if z.strip()), "")
+    return f"Der Lauf ist abgebrochen: {last[:240]}" if last else f"Der Lauf ist abgebrochen (Code {code})."
+
+
+def _watch(proc: subprocess.Popen, kind: str, log_path: Path, listed: bool = True) -> None:
+    """Auf das Ende warten und einen Absturz in die Liste schreiben.
+
+    Stirbt ein Lauf, bevor er sich meldet (Freigabe weg, Paket fehlt), stand im
+    Assistenten fuer immer "startet …". Nimmt ihm das System den Speicher weg,
+    hiess es zwei Minuten lang "laeuft" und danach "stale", ohne Grund.
+    """
+    code = proc.wait()
+    try:
+        if code == 0 or not listed or proc.pid in _aborted:
+            return
+        why = _why_died(code, log_path)
+        logger.warning("Lauf %s (pid %s) endete mit %s: %s", kind, proc.pid, code, why)
+        time.sleep(1)       # der letzte Eintrag des Laufs ist vielleicht noch unterwegs
+        q = client()
+        here = socket.gethostname()
+        mine = next((j for j in list_jobs(q, limit=10_000)
+                     if j.get("pid") == proc.pid and j.get("host") == here), None)
+        if mine is None:
+            JobTracker(q, kind=kind).finish("error", phase=why)
+        elif mine.get("status") in ("running", "stale"):
+            mark_job_status(q, mine["job_id"], "error", phase=why)
+    except Exception:
+        logger.exception("Ende des Laufs %s nicht vermerkt", kind)
+    finally:
+        _children.pop(proc.pid, None)
+        _aborted.discard(proc.pid)
+
+
 @router.post("/run")
 def run_job(req: RunRequest) -> dict:
     """Einen Lauf starten. Losgelöst, damit er die Anfrage überlebt."""
@@ -569,6 +626,7 @@ def run_job(req: RunRequest) -> dict:
 
     running = [j for j in list_jobs(client(), limit=10_000) if j.get("status") == "running"]
     busy = {j.get("kind") for j in running}
+    busy |= {kind for kind, p in list(_children.values()) if p.poll() is None}
     if spec.kind in busy:
         raise HTTPException(409, f"{spec.label}: läuft bereits.")
     if spec.gpu and busy & GPU_KINDS:
@@ -594,6 +652,9 @@ def run_job(req: RunRequest) -> dict:
         logger.exception("Job start failed")
         raise HTTPException(500, f"Start fehlgeschlagen: {e}") from e
 
+    _children[proc.pid] = (spec.kind, proc)
+    threading.Thread(target=_watch, args=(proc, spec.kind, log_path, not req.dry_run),
+                     daemon=True).start()
     logger.info("Job %s gestartet (pid %s): %s", req.job, proc.pid, " ".join(argv))
     return {
         "started": req.job,

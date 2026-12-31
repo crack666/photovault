@@ -15,6 +15,15 @@ REM   start.bat aktuell    wieder die neueste Fassung
 chcp 65001 >nul 2>&1
 title PhotoVault
 cd /d "%~dp0"
+if not exist "%~dp0start.ps1" (
+    echo.
+    echo   start.bat laeuft allein, der Rest von PhotoVault fehlt daneben.
+    echo   Wurde die Datei direkt in der ZIP geoeffnet? Dann erst entpacken:
+    echo   Rechtsklick auf die ZIP, "Alle extrahieren", und dort start.bat starten.
+    echo.
+    pause
+    exit /b 1
+)
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0start.ps1" %*
 if errorlevel 1 (
     echo.

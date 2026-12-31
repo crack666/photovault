@@ -43,6 +43,38 @@ IMAGE_QUEUE = 24
 RECORD_QUEUE = 128
 
 
+#: Womit je Bild im Fliessband gerechnet wird: 24 Megapixel zu drei Bytes, auf
+#: halbem Weg zweimal da (gelesen und fuer die Gesichtserkennung umsortiert).
+IMAGE_MB = 100
+
+
+def available_mb() -> int | None:
+    """Freier Arbeitsspeicher, oder None, wo ihn das System nicht nennt."""
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="ascii").splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def fit_to_memory(io_workers: int, gpu_batch: int, free_mb: int | None) -> tuple[int, int, int]:
+    """(Leser, Stapel, Bilder in der Warteschlange) fuer den freien Speicher.
+
+    Mit den Vorgaben stehen rund 50 dekodierte Bilder gleichzeitig im Speicher.
+    Docker Desktop bekommt auf einem PC mit 8 GB nur knapp 4, und dort beendete
+    das System den Lauf. Benutzt wird hoechstens die Haelfte des Freien; langsamer
+    wird es dadurch kaum, der Engpass sind die Modelle, nicht das Lesen.
+    """
+    if free_mb is None:
+        return io_workers, gpu_batch, IMAGE_QUEUE
+    share = free_mb / 2 / IMAGE_MB / (2 * io_workers + gpu_batch + IMAGE_QUEUE)
+    if share >= 1:
+        return io_workers, gpu_batch, IMAGE_QUEUE
+    return max(1, int(io_workers * share)), max(1, int(gpu_batch * share)), max(1, int(IMAGE_QUEUE * share))
+
+
 @dataclass
 class Stats:
     processed: int = 0
@@ -112,16 +144,24 @@ def run_parallel(
     finish: Callable[[list], None],
     on_progress: Optional[Callable[[int, str], None]] = None,
     clock: Optional[StageClock] = None,
+    on_error: Optional[Callable[[str, str], None]] = None,
+    image_queue: int = IMAGE_QUEUE,
 ) -> Stats:
     """Fließband über `files`.
 
     `build_record` läuft im Reader-Pool (Datei lesen, dekodieren, Metadaten),
     `gpu_step` im einzelnen GPU-Thread auf einem Stapel, `finish` im
-    Writer-Pool auf einem Stapel.
+    Writer-Pool auf einem Stapel. `on_error` erfaehrt Datei und Grund.
     """
     clock = clock or StageClock()
     stats = Stats()
-    to_gpu: queue.Queue = queue.Queue(maxsize=max(4, IMAGE_QUEUE))
+
+    def failed(path: str, why: Any) -> None:
+        stats.fail()
+        if on_error:
+            on_error(path, str(why) or type(why).__name__)
+
+    to_gpu: queue.Queue = queue.Queue(maxsize=max(1, image_queue))
     to_write: queue.Queue = queue.Queue(maxsize=max(8, RECORD_QUEUE))
     paths: queue.Queue = queue.Queue()
     for f in files:
@@ -142,7 +182,7 @@ def run_parallel(
                     stats.fail()
             except Exception as e:
                 logger.warning("Read stage failed for %s: %s", fp, e)
-                stats.fail()
+                failed(fp, e)
 
     def gpu() -> None:
         """Ein Thread, aber in Stapeln -- CLIP läuft so deutlich effizienter."""
@@ -174,8 +214,8 @@ def run_parallel(
                 gpu_step(batch)
         except Exception as e:
             logger.warning("GPU stage failed for %d items: %s", len(batch), e)
-            for _ in batch:
-                stats.fail()
+            for item in batch:
+                failed(getattr(item, "file_path", "") or "", e)
             return
         for item in batch:
             why = getattr(item, "_gpu_error", None)
@@ -217,8 +257,8 @@ def run_parallel(
                     on_progress(n, getattr(item, "file_path", "") or "")
         except Exception as e:
             logger.warning("Write stage failed for %d items: %s", len(batch), e)
-            for _ in batch:
-                stats.fail()
+            for item in batch:
+                failed(getattr(item, "file_path", "") or "", e)
 
     readers = [threading.Thread(target=reader, name=f"read-{i}", daemon=True)
                for i in range(io_workers)]

@@ -48,7 +48,7 @@ export async function loadUnknown(reset) {
       (d.remaining ? ` · ${d.clusters.length} gezeigt, +${d.remaining} weitere` : "") +
       faceStatsLine(d.stats);
     $("uk-hint").textContent = (d.stats && d.stats.faces_small)
-      ? "Gruppen unter 10 stehen unter „einzeln“. Übersprungene bleiben draußen, bis du sie unter Personen zurückholst."
+      ? `Gruppen unter ${d.min_size ?? 10} stehen unter „einzeln“. Übersprungene bleiben draußen, bis du sie unter Personen zurückholst.`
       : "Eine Karte ist eine vermutete Person. Rein klicken für alle Fotos, dann benennen.";
     const box = $("uk-clusters");
     box.innerHTML = "";

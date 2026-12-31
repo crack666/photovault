@@ -44,10 +44,10 @@ beantworten. Und Google Fotos kann es, will dafür aber alles haben.
 | | |
 |---|---|
 | Docker | mit Compose (Docker Desktop oder Engine) |
-| Speicher | ~8 GB RAM, ~10 GB Plattenplatz: Programm 4 GB, Modelle 2 GB, dazu Index und Vorschaubilder |
+| Speicher | ~8 GB RAM (für Bildbeschreibungen ohne Grafikkarte 16), ~10 GB Plattenplatz: Programm 4 GB, Modelle 2 GB, dazu Index und Vorschaubilder |
 | Download | beim ersten Start rund 1 GB, beim ersten Einlesen 2 GB Modelle |
 | mit Bildbeschreibungen | zusätzlich 3,4 GB Download für Ollama und 5 bis 20 GB für ein Modell; mit NVIDIA-Karte ist das Programm 4 GB statt 1 GB groß |
-| Fotos | ein Verzeichnis oder eine gemountete Freigabe |
+| Fotos | ein Verzeichnis oder eine gemountete Freigabe; JPEG, PNG, HEIC (iPhone), TIFF, WebP, BMP und Videos |
 
 Gesichtserkennung, Szenenerkennung, Datum, Ereignisse und die Suche brauchen
 keine GPU und kein Sprachmodell.
@@ -175,6 +175,11 @@ Die vorige Fassung wird ab der ersten Aktualisierung mit den Startdateien vom
 >   eingelesen werden, und es braucht kein weiteres Programm.
 
 
+> **Neu seit 31.12.2026: iPhone-Fotos (HEIC).** Bis dahin zählte PhotoVault sie mit,
+> konnte sie aber nicht lesen: kein Vorschaubild, keine Gesichter. Nach dem Aktualisieren
+> einmal „Neue Dateien einlesen“ starten, dann holt es sie nach; Namen und Notizen bleiben.
+> Ohne Docker vorher `pip install -e .` in der eigenen venv.
+
 > **Neu seit 25.12.2026:** neue Startdateien, also ZIP über den alten Ordner
 > entpacken. Damit startet PhotoVault auch ohne Internet, und es gibt den Rückweg
 > oben. Am Index ändert sich nichts.
@@ -195,7 +200,8 @@ nicht Python, Datenbanken und Bibliotheken einzeln einrichten muss.
 
 **2. PhotoVault herunterladen.**
 [Als ZIP herunterladen](https://github.com/crack666/photovault/archive/refs/heads/master.zip)
-und irgendwohin entpacken — auf den Desktop reicht.
+und irgendwohin entpacken — auf den Desktop reicht. Unter Windows: Rechtsklick auf die
+ZIP, „Alle extrahieren“; aus der ZIP heraus startet `start.bat` nicht.
 
 **3. Starten.**
 
@@ -203,6 +209,9 @@ und irgendwohin entpacken — auf den Desktop reicht.
 |---|---|
 | Windows | Doppelklick auf **`start.bat`** |
 | macOS / Linux | Terminal im Ordner öffnen, `bash start.sh` eingeben |
+
+Warnt Windows vor einer unbekannten App: „Weitere Informationen“, dann „Trotzdem
+ausführen“ (englisch „More info“, „Run anyway“). Das kommt bei jeder Datei aus dem Internet.
 
 Das Skript fragt nichts. Es prüft Docker (und sagt im Klartext, was fehlt —
 etwa Virtualisierung im BIOS), wählt freie Ports, misst den Grafikspeicher,
@@ -375,13 +384,13 @@ leitet von dort in die VM.
 | | |
 |---|---|
 | „Docker laeuft nicht" | Docker Desktop öffnen und warten, bis das Symbol ruhig steht. Startet Docker Desktop selbst nicht: Virtualisierung im BIOS („SVM Mode" / „VT-x"), dann `wsl --update` |
-| Port 8000 belegt | `start.bat` nimmt selbst den nächsten freien; sonst in `.env` `API_PORT=8080` setzen |
+| Port belegt | `start.bat` nimmt selbst den nächsten freien und nennt ihn, auch wenn ein anderes Programm ihn erst später belegt (bis 31.12.2026 nur beim allerersten Start); von Hand: in `.env` `API_PORT=8080` |
 | „Docker sieht die Grafikkarte nicht" | Docker Desktop → Settings → General → „Use the WSL 2 based engine"; NVIDIA-Treiber ab 580, `wsl --update`, Neustart. Eine `.wslconfig` braucht es **nicht** — die Durchreichung kommt vom Windows-Treiber (gemessen 20.09.2026: `docker run --gpus all … nvidia-smi -L` ohne jeden Eintrag) |
 | Handy erreicht PhotoVault nicht | `start.bat lan` ausgeführt? Gleiches WLAN, kein Gäste-WLAN? Dann die Firewall des Rechners: Port 8044 für private Netze erlauben |
 | Nichts wird gefunden | im Wizard oder unter Jobs die Ordner anhaken; in `data/sources.txt` beginnen die Pfade mit `/host/d/…`, nicht mit `D:\` |
 | Seit dem Update klemmt etwas | `start.bat zurueck`, später `start.bat aktuell` |
 | Seite lädt nicht | `docker compose logs api` zeigt, woran es liegt |
-| NAS erscheint nicht in der Ordnerliste | `docker compose logs api` — meist Benutzer/Passwort; `data/nas-volumes.yml` enthält die Definition |
+| NAS erscheint nicht in der Ordnerliste | Adresse, Benutzer oder Passwort stimmen nicht, oder das NAS ist aus. PhotoVault startet dann ohne die Freigabe, der Grund steht im Fenster von `start.bat`; unter `/setup` neu eintragen |
 | Ein zweiter Lauf fängt „von vorn" an | Er überspringt, was im Index ist, und sagt es. Wirklich von vorn heißt es nur, wenn der Ordner umbenannt wurde (Compose-Projekt) oder der Mount-Pfad ein anderer ist |
 | Von vorn anfangen | `docker compose down -v` löscht den Index, und mit ihm die anderen Volumes des Verbunds: Vorschaubilder und geladene Modelle (Ollama 5 bis 20 GB, kommen beim nächsten Start neu). Die Fotos bleiben unberührt. |
 

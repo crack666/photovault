@@ -98,6 +98,9 @@ class _Job:
     def update(self, **kw):
         pass
 
+    def fail(self, path, reason):
+        pass
+
 
 def _frame(tag):
     img = Image.new("RGB", (16, 16), (10, 20, 30))
@@ -195,3 +198,31 @@ def test_kurzer_clip_hat_einen_frame_und_bekommt_ihn_als_poster(dateien, tmp_pat
 
     v = writer.records[0]
     assert v.clip_embedding == [0.0, 1.0] and v.poster_ss == 0.0
+
+
+class TestSpeicher:
+    """Ein PC mit 8 GB: Docker Desktop hat dort knapp 4, die Modelle nehmen 2."""
+
+    def test_viel_speicher_aendert_nichts(self):
+        from ingest.parallel import IMAGE_QUEUE, fit_to_memory
+
+        assert fit_to_memory(6, 16, 57_000) == (6, 16, IMAGE_QUEUE)
+        assert fit_to_memory(6, 16, None) == (6, 16, IMAGE_QUEUE)
+
+    @pytest.mark.parametrize("frei", [300, 1_500, 4_000, 8_000])
+    def test_die_bilder_passen_in_die_haelfte_des_freien(self, frei):
+        from ingest.parallel import IMAGE_MB, fit_to_memory
+
+        leser, stapel, schlange = fit_to_memory(6, 16, frei)
+        assert min(leser, stapel, schlange) >= 1
+        mindestens = 4 * IMAGE_MB      # weniger als ein Bild je Stufe geht nicht
+        assert (2 * leser + stapel + schlange) * IMAGE_MB <= max(frei / 2, mindestens)
+
+    def test_die_kleinste_einstellung_kommt_durch(self):
+        from ingest.parallel import run_parallel
+
+        fertig = []
+        stats = run_parallel([str(i) for i in range(20)], io_workers=1, write_workers=1,
+                             gpu_batch=1, image_queue=1, build_record=lambda p, *_: p,
+                             gpu_step=lambda b: None, finish=fertig.extend)
+        assert stats.processed == 20 and sorted(fertig, key=int) == [str(i) for i in range(20)]

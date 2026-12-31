@@ -36,6 +36,22 @@ class TestEmpfehlung:
         assert su.recommend(8_000)["embed_model"] == "qwen3-embedding:0.6b"
         assert su.recommend(0)["cpu"] is True and su.recommend(16_000)["cpu"] is False
 
+    def test_zu_wenig_arbeitsspeicher_steht_vor_dem_download_da(self):
+        """PC mit 8 GB: Docker Desktop hat davon knapp 4, das Modell ist groesser."""
+        assert "nur 3,9 GB" in su.recommend(0, 3_900)["why"]
+        assert "Docker hat" not in su.recommend(0, 7_800)["why"]
+        assert "Docker hat" not in su.recommend(0)["why"]             # unbekannt
+        assert "Docker hat" not in su.recommend(16_000, 3_900)["why"]  # rechnet auf der Karte
+
+    def test_ollama_darf_beim_pruefen_minutenlang_schweigen(self, monkeypatch):
+        from ingest import ollama_client
+
+        gesehen = []
+        monkeypatch.setattr(ollama_client.urllib.request, "urlopen",
+                            lambda req, timeout: gesehen.append(timeout))
+        ollama_client.ollama_pull("gemma4:e2b-it-qat")
+        assert gesehen[0] >= 600
+
     def test_jede_stufe_passt_in_ihr_band(self):
         """Caption- und Embedding-Modell muessen zusammen unter die Untergrenze
         des Bands passen -- sonst empfiehlt der Wizard etwas, das nicht laedt."""

@@ -75,13 +75,30 @@ RECOMMENDATIONS: tuple[dict[str, Any], ...] = (
 )
 
 
-def recommend(vram_mb: int) -> dict[str, Any]:
-    """Die Empfehlung zum gemessenen Speicher; 0 heisst: keine NVIDIA-Karte."""
+def recommend(vram_mb: int, ram_mb: int = 0) -> dict[str, Any]:
+    """Die Empfehlung zum gemessenen Speicher; 0 heisst: keine NVIDIA-Karte.
+
+    `ram_mb` ist der Arbeitsspeicher, den Docker hat (0: unbekannt). Reicht er
+    fuer das Modell nicht, steht das da, bevor jemand 4 GB laedt.
+    """
     vram_mb = max(0, int(vram_mb or 0))
-    for row in RECOMMENDATIONS:
-        if vram_mb >= row["min_mb"]:
-            return {**row, "vram_mb": vram_mb, "cpu": vram_mb < 6_000}
-    return {**RECOMMENDATIONS[-1], "vram_mb": vram_mb, "cpu": True}
+    row = next((r for r in RECOMMENDATIONS if vram_mb >= r["min_mb"]), RECOMMENDATIONS[-1])
+    out = {**row, "vram_mb": vram_mb, "cpu": vram_mb < 6_000}
+    # Dazu PhotoVault, Datenbank und System: rund 2 GB.
+    if out["cpu"] and 0 < ram_mb < row["caption_gb"] * 1000 + 2_000:
+        hat, will = (f"{gb:.1f}".replace(".", ",") for gb in (ram_mb / 1000, row["caption_gb"]))
+        out["why"] = (f"Docker hat hier nur {hat} GB Arbeitsspeicher, das kleinste Modell braucht "
+                      f"allein {will} GB. Auf diesem Rechner besser „Später“ wählen: "
+                      "Gesichter, Alben und Suche gehen ohne Beschreibungen.")
+    return out
+
+
+def ram_mb() -> int:
+    """Arbeitsspeicher von Docker (unter Windows der WSL-Anteil), 0 = unbekannt."""
+    try:
+        return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") // 1_000_000
+    except (AttributeError, OSError, ValueError):
+        return 0
 
 
 def vram_mb() -> int:
@@ -146,7 +163,7 @@ def state() -> dict:
                     "photo_root": photo_root() or None,
                     "writable": _sources_writable()},
         "nas": nas.redacted(),
-        "gpu": {"vram_mb": vram, "recommendation": recommend(vram)},
+        "gpu": {"vram_mb": vram, "recommendation": recommend(vram, ram_mb())},
         "llm": llm,
     }
 
@@ -284,7 +301,7 @@ def pull_model(req: PullRequest) -> StreamingResponse:
         raise HTTPException(409, "Ziehen geht nur mit Ollama; ein Anbieter hat seine Modelle schon.")
     url = cap.ollama_url()
     try:
-        resp = ollama_pull(name, timeout=30)
+        resp = ollama_pull(name)
     except urllib.error.HTTPError as e:
         raise HTTPException(502, f"Ollama antwortet {e.code}: {e.read()[:200]!r}") from e
     except Exception as e:

@@ -42,7 +42,8 @@ param(
 
 $ErrorActionPreference = "Continue"
 $Repo = Split-Path -Parent $MyInvocation.MyCommand.Path
-Set-Location $Repo
+# -LiteralPath: "photovault [neu]" waere sonst ein Suchmuster.
+Set-Location -LiteralPath $Repo
 
 $EnvFile = Join-Path $Repo ".env"
 $DataDir = Join-Path $Repo "data"
@@ -64,7 +65,7 @@ function Bad($m) { Write-Host "  x $m" }
 function Read-EnvFile {
     $map = [ordered]@{}
     if (-not (Test-Path -LiteralPath $EnvFile)) { return $map }
-    foreach ($line in Get-Content -LiteralPath $EnvFile) {
+    foreach ($line in Get-Content -LiteralPath $EnvFile -Encoding UTF8) {
         $t = $line.Trim()
         if (-not $t -or $t.StartsWith("#")) { continue }
         $eq = $t.IndexOf("=")
@@ -77,13 +78,15 @@ function Read-EnvFile {
 function Set-EnvValue([string]$Key, [string]$Value) {
     # Eine Zeile ersetzen oder anhaengen -- Kommentare und andere Zeilen bleiben.
     $lines = @()
-    if (Test-Path -LiteralPath $EnvFile) { $lines = @(Get-Content -LiteralPath $EnvFile) }
+    if (Test-Path -LiteralPath $EnvFile) { $lines = @(Get-Content -LiteralPath $EnvFile -Encoding UTF8) }
     $done = $false
     $out = foreach ($line in $lines) {
         if ($line -match "^\s*$([regex]::Escape($Key))\s*=") { $done = $true; "$Key=$Value" } else { $line }
     }
     if (-not $done) { $out = @($out) + "$Key=$Value" }
-    Set-Content -LiteralPath $EnvFile -Value $out -Encoding ascii
+    # UTF-8 ohne BOM, wie Compose es liest. Mit `ascii` (bis 31.12.2026) wurde aus
+    # einem Umlaut in PHOTOVAULT_UPLOAD_DIR bei jedem Start ein "?".
+    [System.IO.File]::WriteAllLines($EnvFile, [string[]]@($out), [System.Text.UTF8Encoding]::new($false))
 }
 
 function Test-PortFree([int]$Port) {
@@ -103,6 +106,24 @@ function Test-PortFree([int]$Port) {
 function Get-FreePort([int]$From) {
     for ($p = $From; $p -lt $From + 50; $p++) { if (Test-PortFree $p) { return $p } }
     return $From
+}
+
+function Test-OwnPort([int]$Port) {
+    # Unser eigener Container darf den Port natuerlich haben.
+    return [bool](& docker ps -q --filter "label=com.docker.compose.project=photovault" --filter "publish=$Port" 2>$null)
+}
+
+function Repair-Port([string]$Key, [int]$Default, [string]$What) {
+    # Die Ports stehen seit dem ersten Start in der .env. Belegt spaeter ein anderes
+    # Programm einen (ein eigenes Ollama etwa nimmt 11434), startete der Verbund nicht mehr.
+    $old = $Default
+    $stored = (Read-EnvFile)[$Key]
+    if ($stored) { $old = [int]$stored }
+    if ((Test-OwnPort $old) -or (Test-PortFree $old)) { return }
+    $new = Get-FreePort $old
+    if ($new -eq $old) { return }
+    Set-EnvValue $Key $new
+    Warn "Port $old benutzt inzwischen ein anderes Programm -- $What nimmt jetzt $new."
 }
 
 function Get-VramMb {
@@ -140,7 +161,10 @@ function Get-FixedDrives {
     # Nur feste Platten (DriveType 3). Netzlaufwerke (4) mountet Docker Desktop
     # nicht zuverlaessig, Wechselmedien (2) sind beim naechsten Start weg.
     try {
+        # Ohne Dateisystem heisst: gesperrt (BitLocker) oder nicht formatiert. Eines davon
+        # in der Liste, und Docker startet gar nichts.
         return @(Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" -ErrorAction Stop |
+            Where-Object { $_.FileSystem } |
             ForEach-Object { $_.DeviceID.Substring(0, 1).ToUpper() } | Sort-Object)
     } catch {
         return @(Get-PSDrive -PSProvider FileSystem | Where-Object { $_.Root -match '^[A-Z]:\\$' } |
@@ -313,11 +337,21 @@ function Get-SetupStep([string]$Url) {
 # Lokale Installation? (Entwicklungsmaschine)
 # --------------------------------------------------------------------------
 
+function Test-WslDistro {
+    # Eine eigene Linux-Installation, nicht die von Docker Desktop. Aus der Registry,
+    # denn ohne WSL fragt wsl.exe "Beliebige Taste zum Installieren" und wartet eine
+    # Minute -- unsichtbar, weil die Ausgabe hier verworfen wird.
+    param([string]$Key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss")
+    if (-not (Test-Path -LiteralPath $Key)) { return $false }
+    $names = @(Get-ChildItem -LiteralPath $Key | ForEach-Object { $_.GetValue("DistributionName") })
+    return [bool]($names | Where-Object { $_ -and $_ -notlike "docker-desktop*" })
+}
+
 function Test-LocalInstall {
     $rt = Join-Path $env:USERPROFILE ".config\photovault\runtime"
     if ((Test-Path -LiteralPath $rt) -and (Select-String -Path $rt -Pattern '^RUNTIME=local' -Quiet)) { return $true }
     $wsl = Get-Command wsl.exe -ErrorAction SilentlyContinue
-    if ($wsl) {
+    if ($wsl -and (Test-WslDistro)) {
         & wsl.exe -e bash -lc "test -x ~/.venvs/photovault/bin/python" *> $null
         if ($LASTEXITCODE -eq 0) { return $true }
     }
@@ -342,7 +376,7 @@ if ($EmitOverride) {
 $force = $false
 if ($Action -in @("setup", "--docker")) { $force = $true; $Action = "start" }
 
-if (-not $force -and (Test-Path (Join-Path $Repo "start-local.bat")) -and (Test-LocalInstall)) {
+if (-not $force -and (Test-Path -LiteralPath (Join-Path $Repo "start-local.bat")) -and (Test-LocalInstall)) {
     # Nicht den Docker-Wizard neben die lokale Installation stellen: zwei
     # Indizes, die auf verschiedene Pfade zeigen.
     & (Join-Path $Repo "start-local.bat") $Action
@@ -382,6 +416,10 @@ if (-not (Test-Path -LiteralPath $EnvFile)) {
     if ($api -ne 8000 -or $qd -ne 6333) { Warn "Port 8000 oder 6333 war belegt -- PhotoVault nimmt $api / $qd." }
     $envMap = Read-EnvFile
 }
+Repair-Port "API_PORT" 8000 "PhotoVault (die Adresse im Browser)"
+Repair-Port "QDRANT_PORT" 6333 "die Datenbank"
+if ($envMap["COMPOSE_PROFILES"] -match "ollama") { Repair-Port "OLLAMA_PORT" 11434 "das mitgelieferte Ollama" }
+$envMap = Read-EnvFile
 $vram = Get-VramMb
 # Die Karte benutzen, wenn eine da ist und der Treiber CUDA 13 kann -- es sei
 # denn, die .env sagt nein. Ollama bekommt sie in jedem Fall, das eigene
@@ -433,6 +471,10 @@ if ($Action -eq "lan") {
 }
 if ($Action -eq "lan-aus") { Set-EnvValue "PHOTOVAULT_LAN" "0" }
 $envMap = Read-EnvFile
+if ($envMap["PHOTOVAULT_LAN"] -eq "1") {
+    Repair-Port "PHOTOVAULT_LAN_PORT" 8044 "die Adresse fuers Handy"
+    $envMap = Read-EnvFile
+}
 $script:LanPort = ""
 if ($envMap["PHOTOVAULT_LAN"] -eq "1") { $script:LanPort = if ($envMap["PHOTOVAULT_LAN_PORT"]) { $envMap["PHOTOVAULT_LAN_PORT"] } else { "8044" } }
 
@@ -448,16 +490,39 @@ function Write-LanAddress {
     [System.IO.File]::WriteAllText((Join-Path $DataDir "heimnetz-adressen.txt"), ($ips -join "`n"))
 }
 
-function Set-ComposeFiles {
+function Set-ComposeFiles([bool]$WithNas = $true) {
     # Compose fuehrt beliebig viele Dateien zusammen; Trenner unter Windows ist ';'.
     $files = @("docker-compose.yml", "docker-compose.override.yml")
-    if (Test-Path -LiteralPath $NasFile) { $files += "data/nas-volumes.yml" }
+    if ($WithNas -and (Test-Path -LiteralPath $NasFile)) { $files += "data/nas-volumes.yml" }
     Set-EnvValue "COMPOSE_FILE" ($files -join ";")
     Set-EnvValue "COMPOSE_PATH_SEPARATOR" ";"
 }
 
+function Start-Verbund([string[]]$More = @()) {
+    <#
+    Hochfahren; laesst sich eine Freigabe nicht einbinden (NAS aus, Passwort
+    falsch), dann ohne sie. Docker startet den Container sonst gar nicht
+    (gemessen 31.12.2026), und ohne die Seite liesse sich auch das Passwort
+    nicht berichtigen: PhotoVault waere nach einem Tippfehler fuer immer zu.
+    #>
+    Compose up -d @More | Out-Host
+    if ($LASTEXITCODE -eq 0) { return $true }
+    if (-not ((Test-Path -LiteralPath $NasFile) -and (Select-String -LiteralPath $NasFile -Pattern "type: cifs" -Quiet))) { return $false }
+    Warn "So startet es nicht. Neuer Versuch ohne die Netzwerkfreigaben ..."
+    Set-ComposeFiles $false
+    Compose up -d @More | Out-Host
+    if ($LASTEXITCODE -eq 0) {
+        Warn "Die Netzwerkfreigabe laesst sich nicht einbinden, PhotoVault laeuft ohne sie."
+        Say "NAS an und im selben Netz? Dann start.bat noch einmal. Adresse, Benutzer oder"
+        Say "Passwort falsch: im Browser unter /setup neu eintragen. Fotos und Namen bleiben."
+        return $true
+    }
+    Set-ComposeFiles
+    return $false
+}
+
 # --- Laufwerke und gewaehlte Ordner -----------------------------------------
-New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
+[void][System.IO.Directory]::CreateDirectory($DataDir)
 if ($script:LanPort) { Write-LanAddress }
 Set-ComposeFiles
 # Ollama darf die Karte auch mit aelterem Treiber nutzen; die API nur mit CUDA 13.
@@ -485,6 +550,13 @@ function Update-Image {
         Say "Suche nach einer neuen Fassung ..."
     } else { Say ("Lade PhotoVault herunter, rund " + $(if ($useGpu) { "4 GB" } else { "1 GB" }) + ". Das dauert ein paar Minuten ...") }
     Compose pull api | Out-Host
+    # Beim ersten Mal nicht am ersten Aussetzer aufgeben: Geladenes behaelt Docker, und
+    # der Ausweg waere ein Bau, der noch viel mehr laedt.
+    for ($n = 1; $n -le 2 -and $LASTEXITCODE -ne 0 -and -not $before; $n++) {
+        Say "Download unterbrochen, neuer Versuch ..."
+        Start-Sleep -Seconds 3
+        Compose pull api | Out-Host
+    }
     if ($LASTEXITCODE -ne 0 -and $before) {
         Warn "Keine Verbindung zum Download -- PhotoVault startet mit der vorhandenen Fassung."
     } elseif ($LASTEXITCODE -ne 0) {
@@ -524,9 +596,9 @@ function Save-Qdrant {
 }
 Save-Qdrant
 Say "Starte ..."
-Compose up -d --no-build
-if ($LASTEXITCODE -ne 0) {
+if (-not (Start-Verbund @("--no-build"))) {
     Bad "Start fehlgeschlagen. Die Meldung oben sagt meist, warum."
+    Say "Brach ein Download ab? start.bat noch einmal: Geladenes bleibt, es geht dort weiter."
     exit 1
 }
 Write-Host -NoNewline "  Warte, bis PhotoVault bereit ist "
@@ -564,7 +636,7 @@ while (((Get-Date) - $t0).TotalMinutes -lt 120) {
         # Schritt danach zurueck; solange er steht, nicht noch einmal starten.
         Ok "Freigabe einbinden ..."
         Set-ComposeFiles
-        Compose up -d
+        if (-not (Start-Verbund)) { Bad "Start fehlgeschlagen. Die Meldung oben sagt meist, warum."; exit 1 }
         Write-Host -NoNewline "  Warte, bis PhotoVault wieder da ist "
         if (-not (Wait-Api $poll 300 "")) { Bad "PhotoVault kommt nicht hoch. Protokoll: docker compose logs api"; exit 1 }
         $t1 = Get-Date
@@ -583,7 +655,7 @@ else {
     Warn "Keine Ordner in data/sources.txt gefunden, die auf ein Laufwerk oder eine Freigabe zeigen -- nichts einzubinden."
     exit 0
 }
-Compose up -d
+if (-not (Start-Verbund)) { Bad "Start fehlgeschlagen. Die Meldung oben sagt meist, warum."; exit 1 }
 Write-Host -NoNewline "  Warte, bis PhotoVault wieder da ist "
 if (-not (Wait-Api $poll 300 "")) {
     Bad "PhotoVault kommt nach dem Neustart nicht hoch. Protokoll: docker compose logs api"

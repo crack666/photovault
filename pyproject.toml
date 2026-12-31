@@ -16,6 +16,9 @@ dependencies = [
     # Der Tokenizer von SigLIP 2 (#66); bis 25.11.2026 nur im Extra [bench].
     "transformers>=5.22,<6",
     "Pillow>=13.0",
+    # HEIC, das Format der iPhones; Pillow liest es nicht selbst. pi-heif ist die
+    # Fassung von pillow-heif, die nur liest (ohne den GPL-Encoder x265).
+    "pi-heif>=1.4,<2",
     # Client und Server duerfen eine Nebenversion auseinanderliegen: 1.20 passt
     # zu den Servern 1.19 (Verbund), 1.20 und 1.21. Bis 26.12.2026 stand hier
     # 1.19 fuer die Server 1.18 bis 1.20. Einen Verbund auf 1.18 heben die
