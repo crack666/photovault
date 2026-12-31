@@ -44,7 +44,7 @@ beantworten. Und Google Fotos kann es, will dafür aber alles haben.
 | | |
 |---|---|
 | Docker | mit Compose (Docker Desktop oder Engine) |
-| Speicher | ~8 GB RAM, ~10 GB Plattenplatz: Programm 4 GB, Modelle 2 GB, dazu Index und Vorschaubilder |
+| Speicher | ~8 GB RAM (für Bildbeschreibungen ohne Grafikkarte 16), ~10 GB Plattenplatz: Programm 4 GB, Modelle 2 GB, dazu Index und Vorschaubilder |
 | Download | beim ersten Start rund 1 GB, beim ersten Einlesen 2 GB Modelle |
 | mit Bildbeschreibungen | zusätzlich 3,4 GB Download für Ollama und 5 bis 20 GB für ein Modell; mit NVIDIA-Karte ist das Programm 4 GB statt 1 GB groß |
 | Fotos | ein Verzeichnis oder eine gemountete Freigabe; JPEG, PNG, HEIC (iPhone), TIFF, WebP, BMP und Videos |

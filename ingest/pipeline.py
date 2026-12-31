@@ -534,21 +534,24 @@ class IngestPipeline:
         """Fließband statt Reihenfolge -- siehe ingest/parallel.py."""
         from ingest import grounding
         from ingest.captioner import grounded_text  # noqa: F401  (Kompatibilitaet)
-        from ingest.parallel import StageClock, run_parallel
+        from ingest.parallel import StageClock, available_mb, fit_to_memory, run_parallel
 
         cfg = self.config
         clock = StageClock()
         self.parallel_clock = clock
-        io_workers = cfg.workers
-        write_workers = max(1, min(4, cfg.workers // 2))
-        logger.info(
-            "Parallel mode: %d readers, 1 GPU worker (batch %d), %d writers",
-            io_workers, cfg.gpu_batch, write_workers,
-        )
-
         # Modelle vorab laden -- sonst tun es mehrere Threads gleichzeitig.
         face_emb._ensure_loaded()
         scene._ensure_loaded()
+
+        # Erst danach messen: die Modelle selbst belegen rund 2 GB.
+        free_mb = available_mb()
+        io_workers, gpu_batch, image_queue = fit_to_memory(cfg.workers, cfg.gpu_batch, free_mb)
+        write_workers = max(1, min(4, io_workers // 2))
+        logger.info(
+            "Parallel mode: %d readers, 1 GPU worker (batch %d), %d writers, "
+            "%d Bilder in der Warteschlange, %s MB frei",
+            io_workers, gpu_batch, write_workers, image_queue, free_mb,
+        )
 
         def build_record(fp, _clock, _unused):
             from ingest.parallel import _Timed
@@ -781,7 +784,8 @@ class IngestPipeline:
             files,
             io_workers=io_workers,
             write_workers=write_workers,
-            gpu_batch=cfg.gpu_batch,
+            gpu_batch=gpu_batch,
+            image_queue=image_queue,
             build_record=build_record,
             gpu_step=gpu_step,
             finish=finish,
