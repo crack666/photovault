@@ -150,6 +150,10 @@ def _insert(exif: dict, file_path: str) -> None:
         raise
     try:
         piexif.insert(block, file_path)
+        # Erst wenn das neue Bild wirklich auf der Platte steht, darf die Kopie
+        # weg. Sonst kostet ein Stromausfall Sekunden spaeter beide.
+        with open(file_path, "r+b") as fh:
+            os.fsync(fh.fileno())
     except BaseException:
         # Auch SystemExit: "Beenden" auf der Jobs-Seite schickt SIGTERM.
         # Gelingt das nicht, bleibt die Kopie liegen und `recover` holt es nach.
