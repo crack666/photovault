@@ -11,6 +11,8 @@ Pro Geisterpunkt:
 * Datei liegt unter einem Geschwisterordner, noch nicht indiziert → Pfad
   nachziehen (`migrate_photo`).
 * Nichts gefunden → wirklich verschwunden, Punkt weg.
+* Trägt der Geisterpunkt Handarbeit (Namen, Notizen, eigener Text) → bleibt
+  stehen und wird gezählt, wie bei `tools.prune`. Sie steht nirgends sonst.
 
     python -m tools.repair_missing
     python -m tools.repair_missing --apply
@@ -71,12 +73,15 @@ def classify(client, collection: str, path: str, point_id: str) -> str:
 
 
 def collect(client, collection: str) -> dict[str, list]:
-    buckets = {"duplicate": [], "migrate": [], "gone": [], "live": 0}
+    from tools.prune import _blocking
+
+    buckets = {"duplicate": [], "migrate": [], "gone": [], "protected": [], "live": 0}
     offset = None
     while True:
         batch, offset = client.scroll(
             collection_name=collection, limit=BATCH, offset=offset,
-            with_payload=["file_path", "photo_id", "folder_name"],
+            with_payload=["file_path", "photo_id", "folder_name", "person_names", "person_ids",
+                          "annotations", "caption_locked"],
             with_vectors=False,
         )
         for point in batch:
@@ -93,6 +98,8 @@ def collect(client, collection: str) -> dict[str, list]:
                 raise SystemExit(f"Abbruch, nichts geaendert: {reason}")
             kind = classify(client, collection, path, str(point.id))
             dest = counterpart_path(path)
+            if kind != "migrate" and _blocking(point.payload or {}):
+                kind = "protected"
             buckets[kind].append({
                 "id": str(point.id),
                 "photo_id": (point.payload or {}).get("photo_id"),
@@ -125,6 +132,9 @@ def run(client, collection: str = "photos", faces: str = "faces",
         print(f"   {rec['path']}  →  {rec['dest']}")
     print(f"Wirklich weg: {len(gone)}")
     for rec in gone[:10]:
+        print(f"   {rec['path']}")
+    print(f"Geschützt (Namen, Notizen oder eigener Text, bleiben stehen): {len(buckets['protected'])}")
+    for rec in buckets["protected"][:10]:
         print(f"   {rec['path']}")
 
     doomed = dup + gone
@@ -162,6 +172,7 @@ def run(client, collection: str = "photos", faces: str = "faces",
         "duplicate": len(dup),
         "migrate": len(mig),
         "gone": len(gone),
+        "protected": len(buckets["protected"]),
         "faces": n_faces,
         "migrated": migrated if apply else 0,
     }
