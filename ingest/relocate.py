@@ -17,6 +17,7 @@ import re
 from pathlib import Path
 
 from ingest.filetimes import rename_same_volume
+from ingest.folder_parser import album_dir
 from ingest.identity import photo_id_for, point_id_for, uid_of
 from ingest.spaces import root_from_index
 
@@ -294,10 +295,13 @@ def rename_album(
     for point in indexed:
         old_path = (point.payload or {}).get("file_path") or ""
         new_path = replace_prefix(old_path, old_dir, new_dir)
+        # Ein Unterordner mit eigenem Namen bleibt sein eigenes Album.
+        mine = (album_dir(Path(old_path)) == Path(old_dir)
+                or album_dir(Path(new_path)) == Path(new_dir))
         try:
             migrated.append(migrate_photo(
                 client, old_path=old_path, new_path=new_path,
-                folder_name=folder_name, photos=photos, faces=faces,
+                folder_name=folder_name if mine else None, photos=photos, faces=faces,
                 space_root=space_root,
             ))
         except Exception as e:
@@ -471,6 +475,11 @@ def move_photos(
         try:
             target = unique_dest(dest, Path(item["from"]).name)
             rename_same_volume(Path(item["from"]), target)
+        except Exception as e:
+            logger.exception("Move fehlgeschlagen für %s", item["from"])
+            failed.append({"path": item["from"], "error": str(e)})
+            continue
+        try:
             migrated.append(
                 migrate_photo(
                     client,
@@ -483,8 +492,14 @@ def move_photos(
                 )
             )
         except Exception as e:
-            logger.exception("Move fehlgeschlagen für %s", item["from"])
-            failed.append({"path": item["from"], "error": str(e)})
+            # Der Index antwortet nicht. Weiterzumachen hiesse, auch den Rest zu
+            # bewegen, ohne dass ein Eintrag weiss, wohin.
+            logger.exception("Index nicht nachgezogen für %s, Abbruch", item["from"])
+            failed.append({"path": item["from"], "error": f"liegt jetzt unter {target}, der Index "
+                           f"weiss es noch nicht (nächstes Einlesen holt es nach): {e}"})
+            rest = files[len(migrated) + len(failed):]
+            failed += [{"path": r["from"], "error": "nicht verschoben, Abbruch davor"} for r in rest]
+            break
     plan["migrated"] = len(migrated)
     plan["new_ids"] = [m["new_id"] for m in migrated]
     plan["faces"] = sum(m.get("faces", 0) for m in migrated)
@@ -504,21 +519,19 @@ def move_photos(
 
 
 def _photos_under(client, directory: str, collection: str) -> list:
-    """Fotos, deren file_path unter diesem Ordner liegt."""
-    from qdrant_client.models import FieldCondition, Filter, MatchValue
+    """Fotos, deren file_path unter diesem Ordner liegt, auch in Unterordnern.
 
+    Bis 02.01.2027 wurde zuerst nach dem Albumnamen gefiltert. Hatte der Ordner
+    eigene Fotos *und* Unterordner mit anderem Namen, zog das Umbenennen deren
+    Dateien mit, ihre Eintraege aber nicht: Bild weg, Namen am toten Pfad.
+    """
     prefix = directory.replace("\\", "/").rstrip("/") + "/"
     exact = directory.replace("\\", "/").rstrip("/")
-    name = Path(directory).name
-    filt = Filter(must=[FieldCondition(key="folder_name", match=MatchValue(value=name))])
 
     def under(point) -> bool:
         path = ((point.payload or {}).get("file_path") or "").replace("\\", "/")
         return path == exact or path.startswith(prefix)
 
-    hits = [p for p in _scroll(client, collection, filt) if under(p)]
-    if hits:
-        return hits
     return [p for p in _scroll(client, collection, None) if under(p)]
 
 

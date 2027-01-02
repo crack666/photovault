@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from api.qdrant_util import PHOTOS, client, visible
+from api.routes import sources
 from ingest.folder_parser import album_dir
 from ingest.relocate import album_name_ok, plan_album_rename, rename_album
 from ingest.spaces import outside_library, photo_root
@@ -92,6 +93,25 @@ def list_albums(limit: int = 400) -> dict:
     return {"total": len(albums), "albums": albums[:limit]}
 
 
+@sources._exclusive
+def _rename_with_sources(src: Path, new_name: str) -> dict:
+    """Umbenennen, und die Quellenliste zieht mit -- sonst greift ein Ausschluss
+    darunter nicht mehr, und eine umbenannte Quelle haelt jeden Lauf an."""
+    from ingest import sources as book
+
+    try:
+        lines = book.read(sources.FILE).lines
+    except FileNotFoundError:
+        lines = []
+    # Vorher rechnen: Ein Name, den die Liste nicht halten kann, bewegt nichts.
+    new_lines = book.rename(lines, str(src), str(src.parent / album_name_ok(new_name)))
+    out = rename_album(client(), src, new_name, dry_run=False)
+    if new_lines != lines:
+        book.write(sources.FILE, new_lines)
+        sources._nas_nachziehen()
+    return out
+
+
 @router.post("/rename")
 def rename(req: RenameRequest) -> dict:
     if (reason := outside_library(req.path, allow_root=False)):
@@ -108,7 +128,7 @@ def rename(req: RenameRequest) -> dict:
             plan["dry_run"] = True
             plan["ok"] = True
             return plan
-        return rename_album(client(), src, req.new_name, dry_run=False)
+        return _rename_with_sources(src, req.new_name)
     except FileNotFoundError as e:
         raise HTTPException(404, str(e)) from e
     except FileExistsError as e:

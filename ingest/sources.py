@@ -134,6 +134,30 @@ def add(lines: list[str], path: str, exclude: bool = False) -> list[str]:
     return lines
 
 
+def rename(lines: list[str], old: str, new: str) -> list[str]:
+    """Alle Zeilen nachziehen, die einen umbenannten Ordner oder etwas darunter nennen.
+
+    Vor allem die Ausschluesse: Aus `-/fotos/Urlaub/Privat` wurde beim Umbenennen
+    von `Urlaub` eine Zeile ohne Wirkung, und der naechste Lauf las `Privat` ein.
+    """
+    old, new = old.rstrip("/"), new.rstrip("/")
+    lines = list(lines)
+    for i, raw in enumerate(lines):
+        teil = _split(raw)
+        if teil is None:
+            continue
+        text, enabled = teil
+        path = text.lstrip("-").strip()
+        if path != old and not path.startswith(old + "/"):
+            continue
+        neu = new + path[len(old):]
+        lines[i] = raw.replace(path, neu, 1)
+        if _split(lines[i]) != (text.replace(path, neu, 1), enabled):
+            raise ValueError(f"In der Quellenliste steht dieser Ordner, und den neuen Namen kann sie "
+                             f"nicht halten ('#' darin): {neu!r}. Bitte anders benennen.")
+    return lines
+
+
 def remove(lines: list[str], index: int) -> list[str]:
     """Eine Zeile ganz herausnehmen.
 
