@@ -1,7 +1,9 @@
 """Wege, auf denen ein Foto, ein Name oder ein Schluessel verloren ging.
 
-Durchsicht vom 02.01.2027. Jeder Test schlug vor der Korrektur an. Alle Dateien
-sind Attrappen unter `tmp_path`, Qdrant laeuft im Speicher.
+Durchsicht vom 02.01.2027. Zwei Tests sind Gegenproben: eine echte Kopie und eine
+Datei mit nur verstellter Zeit werden weiter geloescht. Die anderen schlugen vor
+der Korrektur an. Alle Dateien sind Attrappen unter `tmp_path`, Qdrant laeuft im
+Speicher.
 """
 import os
 from datetime import datetime, timezone
