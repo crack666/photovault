@@ -23,11 +23,11 @@ Reihenfolge: erst die Wege, die etwas auslösen, dann die nur lesenden.
 
 | Methode | Pfad | Löst aus | Schutz |
 |---|---|---|---|
-| POST | `/api/trash/empty` | **Löscht Fotodateien endgültig**, dazu Indexpunkt, Gesichter und Vorschau; ohne `photo_ids` den ganzen Papierkorb | Netz, `JSON`, `confirm: true`, nur Vorgemerktes, nur unter der Bibliothekswurzel, Protokoll in `logs/` |
-| POST | `/api/setup/llm` | **Legt fest, wohin Bilder für die Beschreibungen gehen**: Anbieter, freie Adresse, Schlüssel; der nächste Lauf schickt sie dorthin | Netz, `JSON`; die Adresse wird nur auf `http(s)://` geprüft, der Schlüssel nie zurückgegeben |
+| POST | `/api/trash/empty` | **Löscht Fotodateien endgültig**, dazu Indexpunkt, Gesichter und Vorschau; ohne `photo_ids` den ganzen Papierkorb | Netz, `JSON`, `confirm: true`, nur Vorgemerktes, nur unter der Bibliothekswurzel, mit `expected` nicht mehr als bestätigt; die Datei bleibt, wenn ein sichtbarer Eintrag sie auch zeigt oder inzwischen eine andere dort liegt; Protokoll in `logs/` |
+| POST | `/api/setup/llm` | **Legt fest, wohin Bilder für die Beschreibungen gehen**: Anbieter, freie Adresse, Schlüssel; der nächste Lauf schickt sie dorthin | Netz, `JSON`; die Adresse wird nur auf `http(s)://` geprüft, der Schlüssel nie zurückgegeben und bei neuem Anbieter verworfen |
 | POST | `/api/photos/relocate` | **Verschiebt Fotodateien** in einen anderen Ordner und zieht den Index nach | Netz, `JSON`, ohne `confirm: true` Trockenlauf, Ziel nur in der Bibliothek, nie Kopie |
 | POST | `/api/events/shelve` | Verschiebt die Fotodateien einer Serie in einen eigenen Ordner | Netz, `JSON`, Ziel nur in der Bibliothek |
-| POST | `/api/albums/rename` | Benennt einen Albumordner auf der Platte um | Netz, `JSON`, `dry_run`, nur in der Bibliothek, nie über ein vorhandenes Ziel |
+| POST | `/api/albums/rename` | Benennt einen Albumordner auf der Platte um und zieht Index und Quellenliste nach | Netz, `JSON`, `dry_run`, nur in der Bibliothek, nie über ein vorhandenes Ziel |
 | POST | `/api/photos/{point_id}/date` | Setzt das Aufnahmedatum im Index und im EXIF der Datei | Netz, `JSON`, Datum geprüft |
 | POST | `/api/photos/{point_id}/accept-date` | Schreibt das geschätzte Datum in Index und EXIF | Netz, echte Kameradaten bleiben; ohne Rumpf, also kein `JSON`-Schutz |
 | POST | `/api/jobs/run` | Startet einen Lauf als eigenen Prozess (Ingest, Captions, Reparaturen); mancher schreibt Dateien | Netz, `JSON`, nur Läufe aus der festen Liste, je Art einer, `dry_run` wo vorhanden |

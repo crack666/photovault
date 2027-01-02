@@ -22,6 +22,7 @@ from fastapi import APIRouter, HTTPException, Request
 
 from api.archive import source_unavailable
 from api.qdrant_util import PHOTOS, TRASH_KEY, client
+from api.routes.library import _touched
 from ingest.media import MEDIA_EXTENSIONS
 from ingest.scanner import load_sources
 from ingest.spaces import sources_file, under_root
@@ -89,14 +90,28 @@ def _known(digest: str) -> Optional[str]:
     from qdrant_client.models import FieldCondition, Filter, MatchValue
 
     points, _ = client().scroll(
-        collection_name=PHOTOS, limit=16, with_payload=[TRASH_KEY, "file_path"], with_vectors=False,
+        collection_name=PHOTOS, limit=16, with_payload=[TRASH_KEY, "file_path", "file_mtime"],
+        with_vectors=False,
         scroll_filter=Filter(must=[
             FieldCondition(key="content_sha256", match=MatchValue(value=digest))]),
     )
     rows = [p.payload or {} for p in points]
-    if any(os.path.isfile(r.get("file_path") or "") for r in rows if not r.get(TRASH_KEY)):
+    if any(_still(r, digest) for r in rows if not r.get(TRASH_KEY)):
         return "da"
     return "papierkorb" if any(r.get(TRASH_KEY) for r in rows) else None
+
+
+def _still(row: dict, digest: str) -> bool:
+    """Liegt die Datei da, und ist es noch dieselbe?
+
+    Wer ein Foto am Rechner zuschneidet und ueberschreibt, hat das Original nur
+    noch am Handy. Ganz gelesen wird nur, wenn die Dateizeit nicht mehr stimmt.
+    """
+    path = Path(row.get("file_path") or "")
+    try:
+        return path.is_file() and (not _touched(row, path.stat()) or _digest(path) == digest)
+    except OSError:
+        return False
 
 
 def _digest(path: Path) -> str:
@@ -180,6 +195,9 @@ async def upload(request: Request, name: str, modified: Optional[float] = None) 
                     raise HTTPException(507, "Auf dem Ziellaufwerk ist nicht genug Platz.")
                 sha.update(chunk)
                 await to_thread.run_sync(out.write, chunk)
+            # „gespeichert“ laedt zum Loeschen am Handy ein: vorher auf die Platte.
+            await to_thread.run_sync(out.flush)
+            await to_thread.run_sync(os.fsync, out.fileno())
         if not size:
             raise HTTPException(400, "Die Datei ist leer.")
         digest = sha.hexdigest()

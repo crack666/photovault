@@ -8,18 +8,21 @@ einer von drei Routen sichtbar war.
 from __future__ import annotations
 
 import logging
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Optional
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from api.archive import source_unavailable
-from api.qdrant_util import FACES, PHOTOS, TRASH_KEY, client
+from api.qdrant_util import FACES, PHOTOS, TRASH_KEY, client, visible
 from api.routes import library
 from api.thumbs import drop_cached
 from ingest import image_space
+from ingest.identity import content_hash
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -146,18 +149,97 @@ class EmptyTrashRequest(BaseModel):
     photo_ids: list[str] = []
     #: Ohne das passiert nichts. Es gibt kein Zurueck.
     confirm: bool = False
+    #: Wie viele Fotos der Mensch bestaetigt hat. Liegen inzwischen mehr im
+    #: Papierkorb (vom Handy aus hineingelegt), gilt sein Ja nicht fuer die.
+    expected: Optional[int] = None
+
+
+def _shown_elsewhere(q, points: list) -> set[str]:
+    """Kennungen, deren Datei auch ein Eintrag ausserhalb des Papierkorbs zeigt.
+
+    Zwei Eintraege auf derselben Datei gibt es aus Laeufen vor dem 23.12.2026
+    (`ingest.pipeline._points_at`) und bei Pfaden, die sich nur in der
+    Schreibweise unterscheiden oder ueber eine Verknuepfung fuehren. Wer den
+    einen wegwirft, darf die Datei des anderen nicht verlieren.
+    """
+    from qdrant_client.models import FieldCondition, Filter, MatchAny
+
+    def others(key: str, values: set[str]) -> dict[str, set[str]]:
+        """Wert -> Pfade der sichtbaren Eintraege, die ihn tragen."""
+        out: dict[str, set[str]] = {}
+        todo = sorted(values)
+        for i in range(0, len(todo), 128):
+            offset = None
+            while True:
+                batch, offset = q.scroll(
+                    collection_name=PHOTOS, limit=512, offset=offset,
+                    scroll_filter=visible(Filter(must=[
+                        FieldCondition(key=key, match=MatchAny(any=todo[i : i + 128]))])),
+                    with_payload=[key, "file_path", TRASH_KEY], with_vectors=False,
+                )
+                for p in batch:
+                    row = p.payload or {}
+                    if row.get(key) and row.get("file_path") and not row.get(TRASH_KEY):
+                        out.setdefault(row[key], set()).add(row["file_path"])
+                if offset is None:
+                    break
+        return out
+
+    rows = {str(p.id): p.payload or {} for p in points}
+    by_path = others("file_path", {r["file_path"] for r in rows.values() if r.get("file_path")})
+    by_hash = others("content_sha256",
+                     {r["content_sha256"] for r in rows.values() if r.get("content_sha256")})
+    return {i for i, r in rows.items()
+            if r.get("file_path") in by_path
+            or any(_same_file(r.get("file_path") or "", other)
+                   for other in by_hash.get(r.get("content_sha256") or "", ()))}
+
+
+def _same_file(a: str, b: str) -> bool:
+    try:
+        one, two = os.stat(a), os.stat(b)
+    except OSError:
+        return False
+    if not os.path.samestat(one, two):
+        return False
+    # Ein fester Link ist ein eigener Name: den anderen kostet das Loeschen nichts.
+    return one.st_nlink < 2 or a.casefold() == b.casefold()
+
+
+def _replaced(payload: dict, path: str) -> bool:
+    """Liegt an diesem Pfad heute etwas anderes als das weggeworfene Foto?
+
+    Kameras zaehlen nach `IMG_9999` wieder von vorn, und wer eine Karte ueber
+    einen alten Ordner kopiert, ersetzt Dateien gleichen Namens. Das Einlesen
+    haelt den Pfad fuer bekannt, niemand hat das neue Bild je gesehen.
+
+    Gelesen wird die Datei nur, wenn ihre Zeit nicht mehr stimmt.
+    """
+    known = {h for h in (payload.get("file_sha256"), payload.get("content_sha256")) if h}
+    if not known:
+        return False
+    try:
+        if not library._touched(payload, os.stat(path)):
+            return False
+    except OSError:
+        return False        # was hier klemmt, meldet das Loeschen selbst
+    digest = content_hash(path)
+    return digest is not None and digest not in known
 
 
 @router.post("/empty")
 def empty_trash(req: EmptyTrashRequest) -> dict:
     """Endgueltig loeschen: Datei, Indexpunkt, Gesichter, Vorschaubild.
 
-    Es gibt kein Zurueck. Deshalb vier Vorkehrungen:
+    Es gibt kein Zurueck. Deshalb sechs Vorkehrungen:
 
     * `confirm` muss gesetzt sein.
     * Geloescht wird nur, was wirklich im Papierkorb liegt. Kennungen in
       `photo_ids` waehlen aus dem Papierkorb aus, sie umgehen ihn nicht.
     * Geloescht wird nur innerhalb der Bibliothek (siehe `photo_root`).
+    * Zeigt noch ein sichtbarer Eintrag auf dieselbe Datei, geht nur der
+      weggeworfene Eintrag, die Datei bleibt (`shared` in der Antwort).
+    * Liegt am Pfad inzwischen eine andere Datei, bleibt sie (`failed`).
     * Jeder geloeschte Pfad landet vorher in einem Protokoll unter `logs/`.
       Rueckgaengig macht das nichts, aber man kann hinterher sehen, was weg
       ist -- und das ist der Unterschied zwischen einem Fehler und einem
@@ -168,7 +250,7 @@ def empty_trash(req: EmptyTrashRequest) -> dict:
     Gesichtern auch dann, wenn die Datei liegen blieb -- bei nur lesend
     eingebundenem Ordner, und bei abgehaengtem NAS fuer den ganzen Papierkorb.
 
-    Was die beiden mittleren Schranken aussortiert haben, steht als
+    Was die zweite und dritte Schranke aussortiert haben, steht als
     `skipped` und `outside` in der Antwort: stillschweigend weniger zu
     loeschen als verlangt waere genauso schlecht wie zu viel.
     """
@@ -178,6 +260,9 @@ def empty_trash(req: EmptyTrashRequest) -> dict:
     ids = req.photo_ids
     if not ids:
         ids = [p["id"] for p in list_trash(limit=1_000_000)["photos"]]
+        if req.expected is not None and len(ids) > req.expected:
+            raise HTTPException(409, f"Im Papierkorb liegen inzwischen {len(ids)} Fotos, bestätigt "
+                                     f"waren {req.expected}. Nichts gelöscht, bitte neu ansehen.")
     if not ids:
         return {"deleted": 0, "note": "Der Papierkorb ist leer."}
 
@@ -220,7 +305,7 @@ def empty_trash(req: EmptyTrashRequest) -> dict:
     # Immer dieselben Schluessel, egal welcher Weg genommen wird. Eine
     # Antwort, deren Gestalt vom Ausgang abhaengt, zwingt jeden Aufrufer zu
     # einer Fallunterscheidung -- und der Aufrufer vergisst sie.
-    leer = {"deleted": 0, "files": 0, "thumbs": 0, "failed": [],
+    leer = {"deleted": 0, "files": 0, "shared": 0, "thumbs": 0, "failed": [],
             "skipped": len(nicht_vorgemerkt), "outside": len(ausserhalb)}
     if not found:
         note = ("Nichts davon liegt im Papierkorb." if nicht_vorgemerkt or ausserhalb
@@ -230,6 +315,7 @@ def empty_trash(req: EmptyTrashRequest) -> dict:
         return {**leer, "would_delete": len(found),
                 "note": "Ohne confirm wird nichts gelöscht."}
 
+    shared = _shown_elsewhere(q, found)
     TRASH_LOG.mkdir(parents=True, exist_ok=True)
     record = TRASH_LOG / f"deleted-{int(datetime.now(timezone.utc).timestamp())}.log"
     deleted_files = 0
@@ -241,6 +327,13 @@ def empty_trash(req: EmptyTrashRequest) -> dict:
         for point in found:
             payload = point.payload or {}
             path = payload.get("file_path") or ""
+            if str(point.id) in shared:
+                done.append(point)
+                continue
+            if path and _replaced(payload, path):
+                failed.append({"path": path, "error": "Die Datei wurde seit dem Einlesen ersetzt oder "
+                               "geändert, sie bleibt liegen. Soll sie weg, im Dateimanager löschen."})
+                continue
             log.write(f"{point.id}\t{path}\t{payload.get('caption_de') or ''}\n")
             log.flush()  # vor dem Loeschen auf der Platte, nicht danach
             if not path:
@@ -288,6 +381,7 @@ def empty_trash(req: EmptyTrashRequest) -> dict:
     return {
         "deleted": len(found),
         "files": deleted_files,
+        "shared": sum(1 for p in found if str(p.id) in shared),
         "thumbs": thumbs,
         "failed": failed,
         "skipped": len(nicht_vorgemerkt),

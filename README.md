@@ -507,6 +507,10 @@ Personen und hinter „Mehr“ der Rest.
   Datum, ein Live-Video, RAW oder eine Bearbeitungsdatei daneben. Beim Weglegen prüft der
   Server noch einmal, ob das Original da ist. (Bis 24.12.2026 zählten Datum und
   Begleitdateien nicht, und verglichen wurde der Hash vom ersten Einlesen.)
+- **Papierkorb leeren** löscht Dateien endgültig, aber nie eine, die noch ein anderes,
+  sichtbares Foto im Index zeigt, und keine, die seit dem Einlesen ersetzt wurde (die
+  Kamera zählt wieder ab `IMG_0001`). Kommt nach deinem Ja noch etwas in den Papierkorb,
+  etwa vom Handy, wird nichts gelöscht und neu gefragt. (Bis 02.01.2027 fehlte das alles.)
 
 ### Suche
 

@@ -31,6 +31,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any, Iterator, Optional
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
@@ -243,9 +244,17 @@ def save_llm(req: LlmRequest) -> dict:
     }}
     if req.key is not None:
         patch["llm"]["key"] = req.key.strip()
+    elif mode == "openai" and _host(url) != _host(str(settings.load()["llm"].get("url") or "")):
+        # Ein Schluessel gehoert zu seinem Anbieter. Ohne das ging der alte beim
+        # Wechsel der Adresse an den neuen, sobald der nach Modellen gefragt wurde.
+        patch["llm"]["key"] = ""
     saved = settings.save(patch)
     cap.forget()
     return {"ok": True, "llm": settings.redacted(saved)["llm"], "from_env": _from_env()}
+
+
+def _host(url: str) -> str:
+    return urlsplit(url).netloc.lower()
 
 
 @router.get("/llm/models")

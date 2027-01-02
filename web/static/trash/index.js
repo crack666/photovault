@@ -280,9 +280,10 @@ export function bindTrash() {
     if (await dlg.wait() !== "go") return;
     if (!sure?.checked) { note("Ohne Haken wurde nichts gelöscht."); return; }
     await act("/api/trash/empty",
-              { photo_ids: all ? [] : ids, confirm: true },
+              { photo_ids: all ? [] : ids, confirm: true, ...(all ? { expected: count } : {}) },
               (r) => `${num(r.deleted)} gelöscht, ${num(r.files)} Dateien entfernt`
-                   + `${r.failed?.length ? `, ${num(r.failed.length)} fehlgeschlagen` : ""}.`
+                   + `${r.shared ? `, ${num(r.shared)} Dateien behalten, weil ein anderer Eintrag sie zeigt` : ""}`
+                   + `${r.failed?.length ? `, ${num(r.failed.length)} fehlgeschlagen (${r.failed[0].path}: ${r.failed[0].error})` : ""}.`
                    + ` Protokoll: ${r.log}`);
   };
 }
